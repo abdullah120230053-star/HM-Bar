@@ -1,8 +1,8 @@
 import subprocess
 import sys
-import winreg
 from pathlib import Path
 
+import qtawesome as qta
 from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, pyqtProperty
 from PyQt6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app_icon import get_app_icon
-from preferences import PROFILE, PREFERENCES, read_json, save_preferences
+from preferences import PROFILE, PREFERENCES, is_autostart_enabled, read_json, save_preferences, set_autostart_enabled
 from themes import THEMES
 
 
@@ -149,11 +149,12 @@ class Settings(QWidget):
         super().__init__()
         self.setWindowTitle("HM-Bar Settings")
         self.setWindowIcon(get_app_icon())
-        self.resize(820, 560)
-        self.setMinimumSize(710, 500)
+        self.resize(840, 565)
+        self.setMinimumSize(720, 500)
         self.setStyleSheet(STYLE)
         self.active = {**read_json(PROFILE / "settings.json"), **read_json(PREFERENCES)}
         self.inputs = {}
+        self.swatch_buttons = {}
         self.accent = self.active.get("custom_accent", "")
 
         root = QVBoxLayout(self)
@@ -186,8 +187,10 @@ class Settings(QWidget):
         accent_row = QHBoxLayout()
         accent_row.setSpacing(8)
         self.accent_button = QPushButton("Choose accent")
+        self.accent_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.accent_button.clicked.connect(self.pick_accent)
         reset = QPushButton("Use theme accent")
+        reset.setCursor(Qt.CursorShape.PointingHandCursor)
         reset.clicked.connect(lambda: self.set_accent(""))
         accent_row.addWidget(self.accent_button, 1)
         accent_row.addWidget(reset)
@@ -218,7 +221,7 @@ class Settings(QWidget):
                    ["Media", "Performance", "Weather", "Calendar", "Month", "Basics"], "Performance")
         self.check(launcher, "launcher_animations", "Animate the app launcher")
         self.autostart_check = QCheckBox("Start HM-Bar when Windows signs in")
-        self.autostart_check.setChecked(self._is_autostart_enabled())
+        self.autostart_check.setChecked(is_autostart_enabled(self.active.get("start_with_windows", False)))
         launcher.addWidget(self.autostart_check)
         shortcuts = QLabel("Double-click the island to open apps.\nMiddle-click for Clipboard history.\nCtrl+H hides or restores the island.", objectName="Muted")
         launcher.addWidget(shortcuts)
@@ -234,28 +237,34 @@ class Settings(QWidget):
         card_layout.addWidget(QLabel("Quick theme presets", objectName="Muted"))
         self.swatches = QHBoxLayout()
         self.swatches.setSpacing(8)
-        for name, (surface, accent) in THEMES.items():
+        for name in THEMES:
             swatch = QPushButton()
-            swatch.setFixedSize(32, 32)
+            swatch.setFixedSize(34, 34)
             swatch.setToolTip(name)
             swatch.setAccessibleName(name)
             swatch.setCursor(Qt.CursorShape.PointingHandCursor)
-            swatch.setStyleSheet(f"background:{surface};border: 2px solid {accent or '#8bb6ff'};border-radius:10px;padding:0;")
             swatch.clicked.connect(lambda _, theme=name: self.inputs["theme"].setCurrentText(theme))
             self.swatches.addWidget(swatch)
+            self.swatch_buttons[name] = swatch
         self.swatches.addStretch()
         card_layout.addLayout(self.swatches)
         card_layout.addStretch()
         body.addWidget(card, 2)
 
         footer = QHBoxLayout()
-        footer.setSpacing(10)
+        footer.setSpacing(8)
         self.status = QLabel("Changes apply to the running island when you save.", objectName="Status")
         footer.addWidget(self.status, 1)
-        launch_btn = QPushButton("Open HM-Bar")
+        reset_btn = QPushButton("Reset defaults", icon=qta.icon("mdi.restore", color="#dce5fb"))
+        reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        reset_btn.clicked.connect(self.reset_defaults)
+        footer.addWidget(reset_btn)
+        launch_btn = QPushButton("Open HM-Bar", icon=qta.icon("mdi.open-in-new", color="#dce5fb"))
+        launch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         launch_btn.clicked.connect(self.launch_island)
         footer.addWidget(launch_btn)
-        save = QPushButton("Save changes", objectName="Save")
+        save = QPushButton("Save changes", icon=qta.icon("mdi.content-save-outline", color="#0e1729"), objectName="Save")
+        save.setCursor(Qt.CursorShape.PointingHandCursor)
         save.clicked.connect(self.save)
         footer.addWidget(save)
         root.addLayout(footer)
@@ -266,29 +275,13 @@ class Settings(QWidget):
         self.tabs.currentChanged.connect(self.animate_tab)
         self.set_accent(self.accent)
 
-    def _is_autostart_enabled(self) -> bool:
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
-                winreg.QueryValueEx(key, "DynamicIslandPro")
-                return True
-        except OSError:
-            return bool(self.active.get("start_with_windows", False))
-
-    def _set_autostart(self, enabled: bool):
-        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
-            if enabled:
-                if getattr(sys, "frozen", False):
-                    target = Path(sys.executable).with_name("HM-Bar.exe")
-                    command = subprocess.list2cmdline([str(target)])
-                else:
-                    target = Path(__file__).with_name("main.py")
-                    command = subprocess.list2cmdline([str(Path(sys.executable).with_name("pythonw.exe")), str(target)])
-                winreg.SetValueEx(key, "DynamicIslandPro", 0, winreg.REG_SZ, command)
-            else:
-                try:
-                    winreg.DeleteValue(key, "DynamicIslandPro")
-                except FileNotFoundError:
-                    pass
+    def _autostart_command(self) -> str:
+        if getattr(sys, "frozen", False):
+            return subprocess.list2cmdline([str(Path(sys.executable).with_name("HM-Bar.exe"))])
+        return subprocess.list2cmdline([
+            str(Path(sys.executable).with_name("pythonw.exe")),
+            str(Path(__file__).with_name("main.py")),
+        ])
 
     def launch_island(self):
         if getattr(sys, "frozen", False):
@@ -299,6 +292,34 @@ class Settings(QWidget):
             subprocess.Popen(cmd)
         except OSError as error:
             QMessageBox.warning(self, "Open HM-Bar", str(error))
+
+    def reset_defaults(self):
+        if QMessageBox.question(self, "Reset settings", "Restore default appearance and media preferences?") != QMessageBox.StandardButton.Yes:
+            return
+        defaults = {
+            "theme": "Obsidian",
+            "island_style": "Default",
+            "panel_motion": "Smooth",
+            "media_priority": "Auto",
+            "animation_style": "Fluid Blobs",
+            "cover_intro_seconds": 3,
+            "show_now_playing": True,
+            "auto_open_media": True,
+            "lyrics_enabled": True,
+            "animate_artwork": True,
+            "default_panel": "Performance",
+            "launcher_animations": True,
+        }
+        for key, value in defaults.items():
+            ctrl = self.inputs[key]
+            if isinstance(ctrl, QCheckBox):
+                ctrl.setChecked(value)
+            elif isinstance(ctrl, QSpinBox):
+                ctrl.setValue(value)
+            else:
+                ctrl.setCurrentText(value)
+        self.set_accent("")
+        self.status.setText("Defaults restored. Click Save changes to apply.")
 
     def page(self, label):
         page = QWidget(objectName="Page")
@@ -343,7 +364,13 @@ class Settings(QWidget):
         self.tab_animation.start()
 
     def update_preview(self):
-        surface, accent = THEMES[self.inputs["theme"].currentText()]
+        selected_theme = self.inputs["theme"].currentText()
+        surface, accent = THEMES[selected_theme]
+        for name, btn in self.swatch_buttons.items():
+            s, a = THEMES[name]
+            border = "#ffffff" if name == selected_theme else (a or "#8bb6ff")
+            width = 3 if name == selected_theme else 1.5
+            btn.setStyleSheet(f"background:{s};border:{width}px solid {border};border-radius:10px;padding:0;")
         self.preview.apply(surface, self.accent or accent or "#8bb6ff",
                            self.inputs["island_style"].currentText(),
                            self.inputs["panel_motion"].currentText() != "Reduced")
@@ -368,12 +395,13 @@ class Settings(QWidget):
             else:
                 values[key] = control.currentText()
         try:
-            self._set_autostart(self.autostart_check.isChecked())
+            set_autostart_enabled(self.autostart_check.isChecked(), self._autostart_command())
             save_preferences({**values, "custom_accent": self.accent})
         except OSError as error:
             QMessageBox.warning(self, "Could not save changes", str(error))
             return
-        self.status.setText("Saved. The running island will update within a second.")
+        self.status.setStyleSheet("color: #65e6b7; font-weight: 600;")
+        self.status.setText("Saved · The running island will update within a second.")
 
 
 if __name__ == "__main__":

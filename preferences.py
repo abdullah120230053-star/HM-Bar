@@ -1,10 +1,14 @@
-﻿import json
+import json
 import os
+import winreg
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 PROFILE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "DynamicIslandPro"
 PREFERENCES = PROFILE / "preferences.json"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+AUTOSTART_NAME = "DynamicIslandPro"
+UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\HM-Bar"
 
 
 def read_json(path):
@@ -25,3 +29,23 @@ def save_preferences(changes):
         temporary.replace(PREFERENCES)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def is_autostart_enabled(fallback: bool = False) -> bool:
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            winreg.QueryValueEx(key, AUTOSTART_NAME)
+            return True
+    except OSError:
+        return bool(fallback)
+
+
+def set_autostart_enabled(enabled: bool, command: str = ""):
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+        if enabled:
+            winreg.SetValueEx(key, AUTOSTART_NAME, 0, winreg.REG_SZ, command)
+        else:
+            try:
+                winreg.DeleteValue(key, AUTOSTART_NAME)
+            except FileNotFoundError:
+                pass

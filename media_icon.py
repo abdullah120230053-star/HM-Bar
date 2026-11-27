@@ -1,4 +1,4 @@
-﻿from PyQt6.QtCore import Qt, QEasingCurve, QPointF, QRectF, QPropertyAnimation, pyqtProperty
+from PyQt6.QtCore import QEasingCurve, QPointF, QRectF, QPropertyAnimation, pyqtProperty
 from PyQt6.QtGui import QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import QWidget
 

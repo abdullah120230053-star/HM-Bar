@@ -17,7 +17,7 @@ from desktop_tools import DesktopTools
 from notifications_page import NotificationsPage
 from preferences import PROFILE
 from sabri_page import SabriPage
-from themes import THEMES, theme_tokens
+from themes import theme_tokens
 
 
 class ShelfList(QListWidget):

@@ -21,6 +21,7 @@ class PositionSlider(QSlider):
 
     def __init__(self):
         super().__init__(Qt.Orientation.Horizontal)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
 
     def position_at(self, x):
         option = QStyleOptionSlider()
@@ -86,7 +87,7 @@ class MediaSeekBar(QWidget):
         self.duration = QLabel("--:--")
         for label in (self.elapsed, self.duration):
             label.setMinimumWidth(36)
-            label.setStyleSheet("font-size: 10px; color: #d3d8e5;")
+            label.setStyleSheet("font-size: 10px; font-weight: 600; color: #cfd6e6;")
         self.duration.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.slider = PositionSlider()
         self.slider.setAccessibleName("Song position")
@@ -102,12 +103,31 @@ class MediaSeekBar(QWidget):
 
     def set_accent(self, accent):
         self.slider.setStyleSheet(f"""
-            QSlider::groove:horizontal {{ background: #465168; height: 4px; border-radius: 2px; }}
-            QSlider::sub-page:horizontal {{ background: {accent}; border-radius: 2px; }}
-            QSlider::handle:horizontal {{ background: #f2f5ff; width: 11px; margin: -4px 0; border-radius: 5px; }}
-            QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus {{ background: {accent}; }}
-            QSlider::sub-page:horizontal:disabled {{ background: #64728c; }}
-            QSlider::handle:horizontal:disabled {{ background: #64728c; }}
+            QSlider::groove:horizontal {{
+                background: rgba(255, 255, 255, 36);
+                height: 4px;
+                border-radius: 2px;
+            }}
+            QSlider::sub-page:horizontal {{
+                background: {accent};
+                border-radius: 2px;
+            }}
+            QSlider::handle:horizontal {{
+                background: #f5f7ff;
+                width: 10px;
+                height: 10px;
+                margin: -3px 0;
+                border-radius: 5px;
+            }}
+            QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus {{
+                background: {accent};
+                width: 12px;
+                height: 12px;
+                margin: -4px 0;
+                border-radius: 6px;
+            }}
+            QSlider::sub-page:horizontal:disabled {{ background: rgba(255, 255, 255, 48); }}
+            QSlider::handle:horizontal:disabled {{ background: rgba(255, 255, 255, 80); }}
         """)
 
     @staticmethod

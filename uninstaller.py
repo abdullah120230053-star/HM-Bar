@@ -7,13 +7,12 @@ import time
 import winreg
 from pathlib import Path
 
+from preferences import UNINSTALL_KEY, set_autostart_enabled
+
 MB_YESNO = 0x04
 MB_ICONQUESTION = 0x20
 MB_ICONINFORMATION = 0x40
 IDYES = 6
-
-UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\HM-Bar"
-RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def stop_running_apps():
@@ -42,12 +41,10 @@ def remove_shortcuts():
 
 
 def remove_registry_entries():
-    for root_path, value_name in ((RUN_KEY, "DynamicIslandPro"),):
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, root_path, 0, winreg.KEY_SET_VALUE) as key:
-                winreg.DeleteValue(key, value_name)
-        except OSError:
-            pass
+    try:
+        set_autostart_enabled(False)
+    except OSError:
+        pass
     try:
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY)
     except OSError:

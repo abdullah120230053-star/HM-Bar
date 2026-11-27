@@ -8,9 +8,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import psutil
-from PyQt6.QtCore import QProcess, QRect, QThread, QTimer, Qt, pyqtSignal
+import qtawesome as qta
+from PyQt6.QtCore import QPoint, QProcess, QRect, QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QCursor, QGuiApplication, QPainter, QPen
-from PyQt6.QtWidgets import QApplication, QCheckBox, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QWidget
+from PyQt6.QtWidgets import (
+    QApplication, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
+    QVBoxLayout, QWidget,
+)
 
 from preferences import PREFERENCES, read_json, save_preferences
 
@@ -127,61 +132,131 @@ class DesktopTools:
 
     def row(self, layout, buttons):
         row = QHBoxLayout()
-        for label, callback in buttons:
-            button = QPushButton(label)
+        row.setSpacing(8)
+        for item in buttons:
+            if len(item) == 3:
+                label, icon_name, callback = item
+                button = QPushButton(label, icon=qta.icon(icon_name, color="#dce5fb"))
+            else:
+                label, callback = item
+                button = QPushButton(label)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _, action=callback: action())
             row.addWidget(button)
         layout.addLayout(row)
 
+    def _card(self, title: str):
+        card = QFrame(objectName="Card")
+        inner = QVBoxLayout(card)
+        inner.setContentsMargins(16, 14, 16, 14)
+        inner.setSpacing(9)
+        heading = QLabel(f"<b>{title}</b>")
+        inner.addWidget(heading)
+        return card, inner
+
     def build_tools(self, layout):
-        self.status = QLabel()
-        self.status.setWordWrap(True)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        body = QWidget()
+        col = QVBoxLayout(body)
+        col.setContentsMargins(0, 0, 4, 0)
+        col.setSpacing(12)
+
+        # Card 1: System & Windows Privacy
+        sys_card, sys_layout = self._card("System & Windows Privacy")
         self.battery = QLabel()
-        layout.addWidget(self.battery)
-        self.privacy = QLabel()
+        self.privacy = QLabel(objectName="MutedLabel")
         self.privacy.setWordWrap(True)
-        layout.addWidget(self.privacy)
-        self.row(layout, (("Audio outputs", lambda: self.open_windows("ms-settings:sound")),
-                          ("Power settings", lambda: self.open_windows("ms-settings:batterysaver")),
-                          ("Camera privacy", lambda: self.open_windows("ms-settings:privacy-webcam")),
-                          ("Mic privacy", lambda: self.open_windows("ms-settings:privacy-microphone"))))
-        self.row(layout, (("Pick color", lambda: self.capture(True)), ("Snip text (OCR)", lambda: self.capture(False)),
-                          ("Snap left", lambda: self.snap(0)), ("Snap right", lambda: self.snap(1))))
+        sys_layout.addWidget(self.battery)
+        sys_layout.addWidget(self.privacy)
+        self.row(sys_layout, (
+            ("Audio", "mdi.volume-high", lambda: self.open_windows("ms-settings:sound")),
+            ("Power", "mdi.battery-charging", lambda: self.open_windows("ms-settings:batterysaver")),
+            ("Camera", "mdi.camera-outline", lambda: self.open_windows("ms-settings:privacy-webcam")),
+            ("Mic", "mdi.microphone-outline", lambda: self.open_windows("ms-settings:privacy-microphone")),
+        ))
+        col.addWidget(sys_card)
+
+        # Card 2: Screen & Window Utilities
+        cap_card, cap_layout = self._card("Screen & Window Utilities")
+        self.row(cap_layout, (
+            ("Pick color", "mdi.eyedropper", lambda: self.capture(True)),
+            ("Snip text (OCR)", "mdi.text-recognition", lambda: self.capture(False)),
+            ("Snap left", "mdi.dock-left", lambda: self.snap(0)),
+            ("Snap right", "mdi.dock-right", lambda: self.snap(1)),
+        ))
+        self.status = QLabel("Ready.", objectName="MutedLabel")
+        self.status.setWordWrap(True)
+        cap_layout.addWidget(self.status)
+        col.addWidget(cap_card)
+
+        # Card 3: Meeting & Developer Pulse
+        dev_card, dev_layout = self._card("Meeting & Developer Pulse")
         self.meeting = QLabel("Meeting timer: not running")
-        layout.addWidget(self.meeting)
-        self.row(layout, (("Start meeting timer", self.start_meeting), ("Stop timer", self.stop_meeting)))
-        self.git_label = QLabel("Git Pulse: choose a project")
+        dev_layout.addWidget(self.meeting)
+        self.row(dev_layout, (
+            ("Start meeting timer", "mdi.play-circle-outline", self.start_meeting),
+            ("Stop timer", "mdi.stop-circle-outline", self.stop_meeting),
+        ))
+        self.git_label = QLabel("Git Pulse: choose a project", objectName="MutedLabel")
         self.git_label.setWordWrap(True)
-        layout.addWidget(self.git_label)
+        dev_layout.addWidget(self.git_label)
         self.project = None
         self.git = QProcess(self.workspace)
         self.git.finished.connect(self.git_finished)
         self.git.errorOccurred.connect(lambda _: self.git_label.setText("Git Pulse: could not start Git"))
-        self.row(layout, (("Choose Git project", self.choose_project), ("Refresh Git", self.refresh_git)))
-        self.build_status = QLabel("Build Pulse: idle")
+        self.row(dev_layout, (
+            ("Choose Git project", "mdi.folder-search-outline", self.choose_project),
+            ("Refresh Git", "mdi.refresh", self.refresh_git),
+        ))
+        self.build_status = QLabel("Build Pulse: idle", objectName="MutedLabel")
         self.build_status.setWordWrap(True)
-        layout.addWidget(self.build_status)
+        dev_layout.addWidget(self.build_status)
         self.command = QProcess(self.workspace)
         self.command.finished.connect(self.command_finished)
         self.command.errorOccurred.connect(lambda _: self.build_status.setText("Could not start the selected tool."))
         self.command_kind = ""
-        self.row(layout, (("Build npm project", self.start_build), ("Docker status", self.docker_status)))
-        layout.addWidget(self.status)
-        layout.addStretch()
+        self.row(dev_layout, (
+            ("Build npm project", "mdi.hammer-wrench", self.start_build),
+            ("Docker status", "mdi.docker", self.docker_status),
+        ))
+        col.addWidget(dev_card)
+        col.addStretch()
+
+        scroll.setWidget(body)
+        layout.addWidget(scroll, 1)
+
         self.status_timer = QTimer(self.workspace, interval=1000)
         self.status_timer.timeout.connect(self.tick)
         self.status_timer.start()
         self.tick()
 
     def build_clipboard(self, layout):
+        card, card_layout = self._card("In-Memory History")
         self.history_enabled = QCheckBox("Keep the last five copies in memory")
         self.history_enabled.setChecked(read_json(PREFERENCES).get("clipboard_history", False))
         self.history_enabled.toggled.connect(self.history_changed)
-        layout.addWidget(self.history_enabled)
+        card_layout.addWidget(self.history_enabled)
+        layout.addWidget(card)
+
         self.history = QListWidget()
         self.history.itemDoubleClicked.connect(self.restore_clip)
-        layout.addWidget(self.history)
-        self.row(layout, (("Copy selected", self.restore_clip), ("Clear history", self.clear_history)))
+        layout.addWidget(self.history, 1)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        copy_btn = QPushButton("Copy selected", icon=qta.icon("mdi.content-copy", color="#0d1320"))
+        copy_btn.setObjectName("PrimaryButton")
+        copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        copy_btn.clicked.connect(self.restore_clip)
+        clear_btn = QPushButton("Clear history", icon=qta.icon("mdi.trash-can-outline", color="#dce5fb"))
+        clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        clear_btn.clicked.connect(self.clear_history)
+        btn_row.addWidget(copy_btn, 1)
+        btn_row.addWidget(clear_btn)
+        layout.addLayout(btn_row)
         QApplication.clipboard().dataChanged.connect(self.record_clip)
 
     def history_changed(self, checked):
@@ -218,7 +293,7 @@ class DesktopTools:
         self.entries = [entry, *[old for old in self.entries if old != entry]][:5]
         self.history.clear()
         for kind, value in self.entries:
-            label = f"Image {value.width()} x {value.height()}" if kind == "image" else " ".join(value.split())[:92]
+            label = f"Image {value.width()} × {value.height()}" if kind == "image" else " ".join(value.split())[:92]
             self.history.addItem(QListWidgetItem(label or "Whitespace"))
 
     def restore_clip(self, _item=None):
@@ -255,7 +330,6 @@ class DesktopTools:
         if pid.value != expected_pid:
             self.status.setText("That window is no longer open.")
             return
-        from PyQt6.QtCore import QPoint
         rect = w.RECT()
         if not self.user32.GetWindowRect(handle, ctypes.byref(rect)):
             return
@@ -265,7 +339,6 @@ class DesktopTools:
         width = area.width() // 2
         ratio = screen.devicePixelRatio()
         if ratio != 1:
-            # Qt uses logical coordinates. Leave the scaling to Windows Snap on mixed-DPI displays.
             self.status.setText("Use Win+Left or Win+Right on the target window on a scaled display.")
             return
         self.user32.ShowWindow(handle, 9)
@@ -296,7 +369,7 @@ class DesktopTools:
         self.status.setText(f"Copied {color}")
 
     def start_ocr(self, image):
-        self.status.setText("Recognizing text...")
+        self.status.setText("Recognizing text…")
         self.ocr = TextRecognition(image, self.workspace)
         self.ocr.completed.connect(self.ocr_result)
         self.ocr.start()
@@ -330,11 +403,10 @@ class DesktopTools:
             return
         if self.command.state() != QProcess.ProcessState.NotRunning:
             return
-        from PyQt6.QtWidgets import QMessageBox
         if QMessageBox.question(self.workspace, "Run npm build", f"Run this project's npm build script?\n{self.project}") != QMessageBox.StandardButton.Yes:
             return
         self.command_kind = "build"
-        self.build_status.setText("Build Pulse: npm build running...")
+        self.build_status.setText("Build Pulse: npm build running…")
         self.command.setWorkingDirectory(self.project)
         shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe"
         self.command.start(str(shell), ["/d", "/c", "npm.cmd run build"])
@@ -343,7 +415,7 @@ class DesktopTools:
         if self.command.state() != QProcess.ProcessState.NotRunning:
             return
         self.command_kind = "docker"
-        self.build_status.setText("Checking running containers...")
+        self.build_status.setText("Checking running containers…")
         self.command.setWorkingDirectory("")
         self.command.start("docker", ["ps", "--format", "{{.Names}} | {{.Status}}"])
 
@@ -373,7 +445,7 @@ class DesktopTools:
         battery = psutil.sensors_battery()
         if battery:
             remaining = int(battery.secsleft // 60)
-            extra = " | Charging or on AC" if battery.power_plugged else f" | About {remaining} min left" if remaining >= 0 else ""
+            extra = " · Charging or on AC" if battery.power_plugged else f" · About {remaining} min left" if remaining >= 0 else ""
             self.battery.setText(f"Battery {battery.percent:.0f}%{extra}")
         else:
             self.battery.setText("No battery reported by Windows.")
@@ -383,6 +455,7 @@ class DesktopTools:
     def privacy_status(self, kind, title):
         root = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore"
         names = []
+
         def scan(key):
             for index in range(winreg.QueryInfoKey(key)[0]):
                 child = winreg.EnumKey(key, index)
@@ -397,6 +470,7 @@ class DesktopTools:
                                 names.append(child.split("#")[-1])
                         except FileNotFoundError:
                             continue
+
         if not self.workspace.isVisible():
             return title + ": see Windows privacy settings"
         try:

@@ -9,14 +9,14 @@ import math
 import qtawesome as qta
 from PyQt6.QtCore import Qt, QTimer, QRect, QRectF, QPropertyAnimation, QEasingCurve, QPoint, QParallelAnimationGroup, QPointF, pyqtProperty
 from PyQt6.QtGui import (QCursor, QPainter, QColor, QBrush, QPaintEvent, 
-                         QLinearGradient, QRadialGradient, QConicalGradient, QAction, QPen, QPainterPath, QRegion, QPixmap)
+                         QLinearGradient, QRadialGradient, QConicalGradient, QPen, QPainterPath, QRegion, QPixmap, QTransform)
 import json
 import os
 import webbrowser
 import subprocess
 
 from app_icon import get_app_icon
-from preferences import PREFERENCES, read_json, save_preferences
+from preferences import PREFERENCES, read_json, save_preferences, set_autostart_enabled
 from app_launcher import AppLauncher
 from elided_label import ElidedLabel
 from media_icon import MediaIcon
@@ -33,8 +33,8 @@ from weather_monitor import WeatherMonitor
 from PyQt6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, 
                              QLabel, QMenu, QPushButton, QGraphicsOpacityEffect, 
                              QGridLayout, QFrame, QProgressBar, QInputDialog,
-                             QDialog, QLineEdit, QListWidget, QListWidgetItem,
-                             QComboBox, QScrollArea, QColorDialog, QMessageBox,
+                             QLineEdit, QListWidget, QListWidgetItem,
+                             QComboBox, QColorDialog, QMessageBox,
                              QSystemTrayIcon)
 
                
@@ -404,6 +404,33 @@ class DynamicIsland(QWidget):
         temporary.write_text(json.dumps(self.settings, indent=4), encoding="utf-8")
         temporary.replace(self.config_path)
 
+    def _menu_stylesheet(self):
+        t = theme_tokens(self.surface_color.name(), self.accent_color)
+        return f"""
+            QMenu {{
+                background-color: {t['bg_elevated']};
+                color: {t['text']};
+                border: 1px solid {t['border_strong']};
+                padding: 6px;
+                border-radius: 10px;
+                font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+                font-size: 12px;
+            }}
+            QMenu::item {{
+                padding: 6px 14px;
+                border-radius: 6px;
+            }}
+            QMenu::item:selected {{
+                background-color: {t['accent_soft']};
+                color: {t['text']};
+            }}
+            QMenu::separator {{
+                height: 1px;
+                background: {t['border']};
+                margin: 4px 8px;
+            }}
+        """
+
     def apply_theme(self):
         surface, accent = THEMES.get(self.settings.get("theme"), THEMES["Obsidian"])
         custom = QColor(self.settings.get("custom_accent", ""))
@@ -413,6 +440,33 @@ class DynamicIsland(QWidget):
         self.workspace.apply_theme(surface, self.accent_color)
         if hasattr(self, "launcher"):
             self.launcher.apply_theme(surface, self.accent_color)
+        if hasattr(self, "tray_menu"):
+            self.tray_menu.setStyleSheet(self._menu_stylesheet())
+        if hasattr(self, "perf_bars"):
+            bar_css = (
+                "QProgressBar { background-color: rgba(255, 255, 255, 22); border-radius: 3px; border: none; }"
+                f" QProgressBar::chunk {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {self.accent_color}, stop:1 #65e6b7); border-radius: 3px; }}"
+            )
+            for bar in self.perf_bars:
+                bar.setStyleSheet(bar_css)
+        if hasattr(self, "month_dots"):
+            self.month_perc_label.setStyleSheet(f"color: {self.accent_color}; font-weight: bold; font-size: 14px;")
+            for idx, dot in enumerate(self.month_dots):
+                color = self.accent_color if (idx + 1) <= self.month_days_now else "rgba(255, 255, 255, 34)"
+                dot.setStyleSheet(f"background-color: {color}; border-radius: 6px;")
+        if hasattr(self, "task_save_btn"):
+            self.edit_list.setStyleSheet(
+                f"QListWidget {{ background: transparent; border: none; }}"
+                f" QListWidget::item {{ background: rgba(255,255,255,12); border-radius: 10px; padding: 10px; margin-bottom: 5px; }}"
+                f" QListWidget::item:selected {{ border: 1px solid {self.accent_color}; }}"
+            )
+            input_style = (
+                f"QLineEdit, QComboBox {{ background-color: rgba(255, 255, 255, 14); border: 1px solid rgba(255, 255, 255, 22); border-radius: 8px; color: white; padding: 10px; font-size: 13px; }}"
+                f" QLineEdit:focus {{ border: 1px solid {self.accent_color}; }}"
+            )
+            for field in (self.edit_name, self.edit_time, self.edit_cat):
+                field.setStyleSheet(input_style)
+            self.task_save_btn.setStyleSheet(f"background-color: {self.accent_color}; color: #0e1729; border-radius: 10px; padding: 12px; font-weight: bold;")
         self.media_seek.set_accent(self.accent_color)
         self.update_content()
 
@@ -488,10 +542,19 @@ class DynamicIsland(QWidget):
         self.launcher_panel_hold.start(6000)
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.MiddleButton and self.get_island_rect().contains(event.position()):
-            self.open_workspace_page(5)
-            event.accept()
-            return
+        if self.get_island_rect().contains(event.position()):
+            if event.button() == Qt.MouseButton.MiddleButton:
+                self.open_workspace_page(5)
+                event.accept()
+                return
+            if event.button() == Qt.MouseButton.LeftButton and self.current_state == "Notify" and self.active_desktop_alert:
+                self.revert_timer.stop()
+                self.active_desktop_alert = None
+                self.desktop_alerts.clear()
+                self.change_state("Idle")
+                self.open_notifications()
+                event.accept()
+                return
         super().mousePressEvent(event)
 
     def dragEnterEvent(self, event):
@@ -525,14 +588,15 @@ class DynamicIsland(QWidget):
     def setup_tray(self):
         self.tray_icon = QSystemTrayIcon(get_app_icon(), self)
         self.tray_icon.setToolTip("HM-Bar · Double-click island for launcher · Ctrl+H to hide/show")
-        tray_menu = QMenu()
-        self.tray_toggle_action = tray_menu.addAction("Hide Island (Ctrl+H)", self.toggle_visibility)
-        tray_menu.addAction("Open Launcher", self.open_launcher_from_tray)
-        tray_menu.addAction("Open Workspace", self.show_workspace)
-        tray_menu.addAction("Settings…", self.open_settings)
-        tray_menu.addSeparator()
-        tray_menu.addAction("Quit HM-Bar", self.close)
-        self.tray_icon.setContextMenu(tray_menu)
+        self.tray_menu = QMenu()
+        self.tray_menu.setStyleSheet(self._menu_stylesheet())
+        self.tray_toggle_action = self.tray_menu.addAction("Hide Island (Ctrl+H)", self.toggle_visibility)
+        self.tray_menu.addAction("Open Launcher", self.open_launcher_from_tray)
+        self.tray_menu.addAction("Open Workspace", self.show_workspace)
+        self.tray_menu.addAction("Settings…", self.open_settings)
+        self.tray_menu.addSeparator()
+        self.tray_menu.addAction("Quit HM-Bar", self.close)
+        self.tray_icon.setContextMenu(self.tray_menu)
         self.tray_icon.activated.connect(self._on_tray_activated)
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray_icon.show()
@@ -676,13 +740,21 @@ class DynamicIsland(QWidget):
             painter.drawRoundedRect(rect, radius, radius)
 
         if self._weather_bg_opacity > 0.0:
-            self.paint_weather_bg(painter, rect, radius)
+            self._paint_panel_bg(painter, rect, radius, self._weather_bg_opacity, QColor(20, 40, 100), QColor(10, 20, 60),
+                                 ((QColor(60, 130, 250, 120), 1.0, 0.0, 0.7, 0.0, 0.3, 0.2, 0.6),
+                                  (QColor(40, 80, 220, 100), 1.0, 1.0, 0.7, 2.0, 0.3, 0.2, 0.6)))
         if self._perf_bg_opacity > 0.0:
-            self.paint_perf_bg(painter, rect, radius)
+            self._paint_panel_bg(painter, rect, radius, self._perf_bg_opacity, QColor(0, 40, 20), QColor(0, 20, 10),
+                                 ((QColor(50, 255, 50, 80), 0.8, 0.0, 0.5, 0.0, 0.35, 0.25, 0.5),
+                                  (QColor(200, 255, 0, 60), 0.8, 1.5, 0.5, 1.0, 0.35, 0.25, 0.5)))
         if self._calendar_bg_opacity > 0.0:
-            self.paint_calendar_bg(painter, rect, radius)
+            self._paint_panel_bg(painter, rect, radius, self._calendar_bg_opacity, QColor(60, 40, 0), QColor(30, 20, 0),
+                                 ((QColor(255, 180, 0, 90), 0.9, 0.0, 0.6, 0.0, 0.3, 0.2, 0.55),
+                                  (QColor(255, 255, 0, 60), 0.9, 2.0, 0.6, 1.0, 0.3, 0.2, 0.55)))
         if self._month_bg_opacity > 0.0:
-            self.paint_month_bg(painter, rect, radius)
+            self._paint_panel_bg(painter, rect, radius, self._month_bg_opacity, QColor(30, 0, 50), QColor(15, 0, 30),
+                                 ((QColor(180, 0, 255, 80), 1.1, 0.0, 0.8, 0.0, 0.3, 0.2, 0.5),
+                                  (QColor(255, 0, 180, 60), 1.1, 1.0, 0.8, 1.2, 0.3, 0.2, 0.5)))
             
         clip_path = QPainterPath()
         if is_notch:
@@ -728,7 +800,6 @@ class DynamicIsland(QWidget):
                                      
 
     def paint_shine_sweep(self, painter, rect, radius):
-        import math
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
         
                                                                
@@ -763,7 +834,6 @@ class DynamicIsland(QWidget):
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
 
     def paint_glow_sweep(self, painter, rect, radius):
-        from PyQt6.QtGui import QTransform
         glow = QColor(self.album_accent_color); glow.setAlpha(120)
         gradient = QLinearGradient(0, 0, rect.width(), 0); gradient.setSpread(QLinearGradient.Spread.RepeatSpread)
         gradient.setColorAt(0.0, Qt.GlobalColor.transparent); gradient.setColorAt(0.5, glow); gradient.setColorAt(1.0, Qt.GlobalColor.transparent)
@@ -783,22 +853,15 @@ class DynamicIsland(QWidget):
 
     def paint_neon_border(self, painter, rect, radius):
         conical = QConicalGradient(QPointF(rect.center()), self.gradient_phase * 360)
-        for i, c in enumerate(["#F00", "#FF0", "#0F0", "#0FF", "#00F", "#F0F", "#F00"]): conical.setColorAt(i/6.0, QColor(c))
-        painter.setBrush(Qt.BrushStyle.NoBrush); painter.setPen(QPen(QBrush(conical), 2.2))
+        for i, c in enumerate(["#F00", "#FF0", "#0F0", "#0FF", "#00F", "#F0F", "#F00"]):
+            conical.setColorAt(i / 6.0, QColor(c))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QBrush(conical), 2.2))
+        pr = rect.adjusted(1, 1, -1, -1)
         if self.island_style == "Notch Nook":
-            border = QPainterPath()
-            r = radius; sc = min(r * 1.4, 25.0); pr = rect.adjusted(1,1,-1,-1)
-            border.moveTo(pr.left() - sc, pr.top())
-            border.cubicTo(pr.left() - sc * 0.05, pr.top(), pr.left(), pr.top() + sc * 0.05, pr.left(), pr.top() + sc)
-            border.lineTo(pr.left(), pr.bottom() - r)
-            border.quadTo(pr.left(), pr.bottom(), pr.left() + r, pr.bottom())
-            border.lineTo(pr.right() - r, pr.bottom())
-            border.quadTo(pr.right(), pr.bottom(), pr.right(), pr.bottom() - r)
-            border.lineTo(pr.right(), pr.top() + sc)
-            border.cubicTo(pr.right(), pr.top() + sc * 0.05, pr.right() + sc * 0.05, pr.top(), pr.right() + sc, pr.top())
-            painter.drawPath(border)
+            painter.drawPath(self.build_notch_path(pr))
         else:
-            painter.drawRoundedRect(rect.adjusted(1,1,-1,-1), radius, radius)
+            painter.drawRoundedRect(pr, radius, radius)
 
     def update_animation(self):
         self.gradient_phase = (self.gradient_phase + 0.005) % 1.0
@@ -823,22 +886,14 @@ class DynamicIsland(QWidget):
     charging_phase = pyqtProperty(float, get_charging_phase, set_charging_phase)
 
     def set_autostart(self, enabled):
+        executable = Path(sys.executable)
+        command = (
+            subprocess.list2cmdline([str(executable)])
+            if getattr(sys, "frozen", False)
+            else subprocess.list2cmdline([str(executable.with_name("pythonw.exe")), str(Path(__file__).resolve())])
+        )
         try:
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
-                if enabled:
-                    executable = Path(sys.executable)
-                    if getattr(sys, "frozen", False):
-                        command = subprocess.list2cmdline([str(executable)])
-                    else:
-                        command = subprocess.list2cmdline([
-                            str(executable.with_name("pythonw.exe")), str(Path(__file__).resolve())
-                        ])
-                    winreg.SetValueEx(key, "DynamicIslandPro", 0, winreg.REG_SZ, command)
-                else:
-                    try:
-                        winreg.DeleteValue(key, "DynamicIslandPro")
-                    except FileNotFoundError:
-                        pass
+            set_autostart_enabled(enabled, command)
         except OSError as error:
             QMessageBox.warning(self, "Startup setting", str(error))
             return
@@ -1079,88 +1134,24 @@ class DynamicIsland(QWidget):
             self.revert_timer.stop()
             self.finish_transient()
 
-    def paint_weather_bg(self, painter, rect, radius):
+    def _paint_panel_bg(self, painter, rect, radius, opacity, top_color, bottom_color, blooms):
         painter.save()
-        painter.setOpacity(self._weather_bg_opacity)
+        painter.setOpacity(opacity)
         p = self.weather_bg_phase * 2 * math.pi
-        
-                        
         grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        grad.setColorAt(0, QColor(20, 40, 100))
-        grad.setColorAt(1, QColor(10, 20, 60))
-        painter.setBrush(grad); self._draw_shape(painter, rect, radius)
-        
-                       
+        grad.setColorAt(0, top_color)
+        grad.setColorAt(1, bottom_color)
+        painter.setBrush(grad)
+        self._draw_shape(painter, rect, radius)
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        for i, color in enumerate([QColor(60, 130, 250, 120), QColor(40, 80, 220, 100)]):
-            x = rect.center().x() + math.sin(p + i) * (rect.width() * 0.3)
-            y = rect.center().y() + math.cos(p * 0.7 + i*2) * (rect.height() * 0.2)
-            bloom = QRadialGradient(QPointF(x, y), rect.width() * 0.6)
-            bloom.setColorAt(0, color); bloom.setColorAt(1, Qt.GlobalColor.transparent)
-            painter.setBrush(bloom); self._draw_shape(painter, rect, radius)
-        painter.restore()
-
-    def paint_perf_bg(self, painter, rect, radius):
-        painter.save()
-        painter.setOpacity(self._perf_bg_opacity)
-        p = self.weather_bg_phase * 2 * math.pi                          
-        
-                                
-        grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        grad.setColorAt(0, QColor(0, 40, 20))
-        grad.setColorAt(1, QColor(0, 20, 10))
-        painter.setBrush(grad); self._draw_shape(painter, rect, radius)
-        
-                            
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        for i, color in enumerate([QColor(50, 255, 50, 80), QColor(200, 255, 0, 60)]):
-            x = rect.center().x() + math.sin(p * 0.8 + i*1.5) * (rect.width() * 0.35)
-            y = rect.center().y() + math.cos(p * 0.5 + i) * (rect.height() * 0.25)
-            bloom = QRadialGradient(QPointF(x, y), rect.width() * 0.5)
-            bloom.setColorAt(0, color); bloom.setColorAt(1, Qt.GlobalColor.transparent)
-            painter.setBrush(bloom); self._draw_shape(painter, rect, radius)
-        painter.restore()
-
-    def paint_calendar_bg(self, painter, rect, radius):
-        painter.save()
-        painter.setOpacity(self._calendar_bg_opacity)
-        p = self.weather_bg_phase * 2 * math.pi
-        
-                               
-        grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        grad.setColorAt(0, QColor(60, 40, 0))
-        grad.setColorAt(1, QColor(30, 20, 0))
-        painter.setBrush(grad); self._draw_shape(painter, rect, radius)
-        
-                                    
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        for i, color in enumerate([QColor(255, 180, 0, 90), QColor(255, 255, 0, 60)]):
-            x = rect.center().x() + math.sin(p * 0.9 + i*2) * (rect.width() * 0.3)
-            y = rect.center().y() + math.cos(p * 0.6 + i) * (rect.height() * 0.2)
-            bloom = QRadialGradient(QPointF(x, y), rect.width() * 0.55)
-            bloom.setColorAt(0, color); bloom.setColorAt(1, Qt.GlobalColor.transparent)
-            painter.setBrush(bloom); self._draw_shape(painter, rect, radius)
-        painter.restore()
-
-    def paint_month_bg(self, painter, rect, radius):
-        painter.save()
-        painter.setOpacity(self._month_bg_opacity)
-        p = self.weather_bg_phase * 2 * math.pi
-        
-                                   
-        grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        grad.setColorAt(0, QColor(30, 0, 50))
-        grad.setColorAt(1, QColor(15, 0, 30))
-        painter.setBrush(grad); self._draw_shape(painter, rect, radius)
-        
-                                      
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        for i, color in enumerate([QColor(180, 0, 255, 80), QColor(255, 0, 180, 60)]):
-            x = rect.center().x() + math.sin(p * 1.1 + i) * (rect.width() * 0.3)
-            y = rect.center().y() + math.cos(p * 0.8 + i*1.2) * (rect.height() * 0.2)
-            bloom = QRadialGradient(QPointF(x, y), rect.width() * 0.5)
-            bloom.setColorAt(0, color); bloom.setColorAt(1, Qt.GlobalColor.transparent)
-            painter.setBrush(bloom); self._draw_shape(painter, rect, radius)
+        for color, sx, ox, sy, oy, wx, hy, rad_scale in blooms:
+            x = rect.center().x() + math.sin(p * sx + ox) * (rect.width() * wx)
+            y = rect.center().y() + math.cos(p * sy + oy) * (rect.height() * hy)
+            bloom = QRadialGradient(QPointF(x, y), rect.width() * rad_scale)
+            bloom.setColorAt(0, color)
+            bloom.setColorAt(1, Qt.GlobalColor.transparent)
+            painter.setBrush(bloom)
+            self._draw_shape(painter, rect, radius)
         painter.restore()
 
     def create_action_button(self, app_type):
@@ -1193,10 +1184,15 @@ class DynamicIsland(QWidget):
                            
         self.hourly_slots = []
         for _ in range(5):
-            slot = QVBoxLayout(); slot.setSpacing(2); st = QLabel("--"); st.setStyleSheet("font-size: 9px; color: #888;"); st.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            si = QLabel(); si.setPixmap(qta.icon("mdi.weather-cloudy", color='white').pixmap(18, 18)); si.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            stp = QLabel("--°"); stp.setStyleSheet("font-size: 10px; font-weight: 600;"); stp.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            slot.addWidget(st); slot.addWidget(si); slot.addWidget(stp); self.hourly_layout.addLayout(slot)
+            slot_card = QFrame()
+            slot_card.setStyleSheet("QFrame { background: rgba(255, 255, 255, 14); border: 1px solid rgba(255, 255, 255, 18); border-radius: 10px; }")
+            slot = QVBoxLayout(slot_card)
+            slot.setContentsMargins(4, 6, 4, 6)
+            slot.setSpacing(3)
+            st = QLabel("--"); st.setStyleSheet("font-size: 9px; color: #b6c2dc; border: none; background: transparent;"); st.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            si = QLabel(); si.setStyleSheet("border: none; background: transparent;"); si.setPixmap(qta.icon("mdi.weather-cloudy", color='white').pixmap(18, 18)); si.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            stp = QLabel("--°"); stp.setStyleSheet("font-size: 11px; font-weight: 700; border: none; background: transparent;"); stp.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            slot.addWidget(st); slot.addWidget(si); slot.addWidget(stp); self.hourly_layout.addWidget(slot_card)
             self.hourly_slots.append((st, si, stp))
         l.addLayout(self.hourly_layout); return w
 
@@ -1243,37 +1239,28 @@ class DynamicIsland(QWidget):
         # Increased horizontal padding to 25px to make content narrower and centered
         edit_layout.setContentsMargins(25, 20, 25, 20); edit_layout.setSpacing(15)
         
-        # Syncing with TaskEditorDialog's premium style but within panel
         self.edit_list = QListWidget()
-        self.edit_list.setStyleSheet(f"QListWidget {{ background: transparent; border: none; }} QListWidget::item {{ background: rgba(255,255,255,10); border-radius: 10px; padding: 10px; margin-bottom: 5px; }} QListWidget::item:selected {{ border: 1px solid {self.accent_color}; }}")
-        
-        # Inputs with glassmorphism styling
         input_grid = QGridLayout(); input_grid.setSpacing(10)
-        input_style = f"QLineEdit, QComboBox {{ background-color: rgba(255, 255, 255, 12); border: 1px solid rgba(255, 255, 255, 15); border-radius: 8px; color: white; padding: 10px; font-size: 13px; }} QLineEdit:focus {{ border: 1px solid {self.accent_color}; }}"
-        self.edit_name = QLineEdit(); self.edit_name.setPlaceholderText("Task Name"); self.edit_name.setStyleSheet(input_style)
-        self.edit_time = QLineEdit(); self.edit_time.setPlaceholderText("Time (e.g. 3:00 PM)"); self.edit_time.setStyleSheet(input_style)
-        self.edit_cat = QComboBox(); self.edit_cat.addItems(["Work", "Health", "Personal", "Study", "Other"]); self.edit_cat.setStyleSheet(input_style)
-        
+        self.edit_name = QLineEdit(); self.edit_name.setPlaceholderText("Task Name")
+        self.edit_time = QLineEdit(); self.edit_time.setPlaceholderText("Time (e.g. 3:00 PM)")
+        self.edit_cat = QComboBox(); self.edit_cat.addItems(["Work", "Health", "Personal", "Study", "Other"])
         input_grid.addWidget(self.edit_name, 0, 0, 1, 2)
         input_grid.addWidget(self.edit_time, 1, 0)
         input_grid.addWidget(self.edit_cat, 1, 1)
-        
-        # Buttons with premium feel
-        btn_style = "QPushButton { background-color: rgba(255, 255, 255, 10); color: white; border: 1px solid rgba(255, 255, 255, 15); border-radius: 10px; padding: 10px; font-weight: 600; } QPushButton:hover { background-color: rgba(255, 255, 255, 20); }"
+
+        btn_style = "QPushButton { background-color: rgba(255, 255, 255, 12); color: white; border: 1px solid rgba(255, 255, 255, 18); border-radius: 10px; padding: 10px; font-weight: 600; } QPushButton:hover { background-color: rgba(255, 255, 255, 24); }"
         btn_layout = QHBoxLayout()
         add_btn = QPushButton("Add"); add_btn.clicked.connect(self.add_task_integrated); add_btn.setStyleSheet(btn_style)
         del_btn = QPushButton("Delete Selected"); del_btn.clicked.connect(self.delete_task_integrated); del_btn.setStyleSheet(btn_style)
-        # Using "and" instead of "&" to avoid mnemonic behavior in Qt
-        save_btn = QPushButton("Save and Close"); save_btn.setStyleSheet(f"background-color: {self.accent_color}; color: white; border-radius: 10px; padding: 12px; font-weight: bold;")
-        save_btn.clicked.connect(self.save_and_close_editor)
-        
+        self.task_save_btn = QPushButton("Save and Close")
+        self.task_save_btn.clicked.connect(self.save_and_close_editor)
         btn_layout.addWidget(add_btn); btn_layout.addWidget(del_btn)
-        
+
         edit_layout.addWidget(QLabel("Manage Tasks", styleSheet="font-weight: bold; font-size: 16px;"))
         edit_layout.addWidget(self.edit_list)
         edit_layout.addLayout(input_grid)
         edit_layout.addLayout(btn_layout)
-        edit_layout.addWidget(save_btn)
+        edit_layout.addWidget(self.task_save_btn)
         
         cal_layout.addWidget(self.task_view_widget)
         cal_layout.addWidget(self.task_edit_widget)
@@ -1395,6 +1382,7 @@ class DynamicIsland(QWidget):
 
         r2 = QHBoxLayout(); r2.setSpacing(30)
         self.disk_bar_L = add_item(r2, "mdi.harddisk", "STORAGE")
+        self.perf_bars = [self.cpu_bar_L[0], self.ram_bar_L[0], self.disk_bar_L[0]]
         
         nv = QVBoxLayout(); nv.setSpacing(4)
         nh = QHBoxLayout(); nico = QLabel(); nico.setPixmap(qta.icon("mdi.web", color="white").pixmap(14, 14))
@@ -1409,12 +1397,16 @@ class DynamicIsland(QWidget):
         w = QWidget(); l = QVBoxLayout(w); l.setContentsMargins(25, 8, 25, 18); l.setSpacing(8)
         now = datetime.datetime.now(); days = (datetime.date(now.year, now.month + 1, 1) - datetime.date(now.year, now.month, 1)).days if now.month < 12 else 31
         header = QHBoxLayout(); title = QLabel(now.strftime("%B Progress")); title.setStyleSheet("font-weight: bold; font-size: 14px;")
-        perc = QLabel(f"{int(now.day/days*100)}%"); perc.setStyleSheet("color: #00A0FF; font-weight: bold; font-size: 14px;")
-        header.addWidget(title); header.addStretch(); header.addWidget(perc); header.addWidget(self.create_action_button("month"))
+        self.month_perc_label = QLabel(f"{int(now.day/days*100)}%"); self.month_perc_label.setStyleSheet(f"color: {self.accent_color}; font-weight: bold; font-size: 14px;")
+        header.addWidget(title); header.addStretch(); header.addWidget(self.month_perc_label); header.addWidget(self.create_action_button("month"))
         l.addLayout(header); grid = QGridLayout(); grid.setSpacing(8); grid.setContentsMargins(0, 5, 0, 0)
+        self.month_days_now = now.day
+        self.month_dots = []
         for i in range(days):
-            dot = QFrame(); dot.setFixedSize(12, 12); color = "#00A0FF" if (i+1) <= now.day else "#333"
-            dot.setStyleSheet(f"background-color: {color}; border-radius: 6px;"); grid.addWidget(dot, i//10, i%10)
+            dot = QFrame(); dot.setFixedSize(12, 12); dot.setToolTip(f"Day {i + 1}")
+            color = self.accent_color if (i + 1) <= now.day else "rgba(255, 255, 255, 34)"
+            dot.setStyleSheet(f"background-color: {color}; border-radius: 6px;"); grid.addWidget(dot, i // 10, i % 10)
+            self.month_dots.append(dot)
         l.addLayout(grid); return w
 
     def create_basics_panel(self):
@@ -1620,9 +1612,7 @@ class DynamicIsland(QWidget):
         else:
             self.animate_control_balls(True)
         
-    def refresh_control_balls(self):
-                                                                          
-        pass
+
 
     def animate_control_balls(self, show):
                                                                     
@@ -1681,6 +1671,7 @@ class DynamicIsland(QWidget):
             item = self.basic_controls_items[item_idx]
             
             ball.setIcon(qta.icon(item["icon"], color='white'))
+            ball.setToolTip(item["name"])
             ball.action_cmd = item["cmd"]
             
             target = targets[i+1]                                        
@@ -1849,32 +1840,8 @@ class DynamicIsland(QWidget):
                     self.revert_timer.start(1200)
 
     def contextMenuEvent(self, event):
-        t = theme_tokens(self.surface_color.name(), self.accent_color)
         menu = QMenu(self)
-        menu.setStyleSheet(f"""
-            QMenu {{
-                background-color: {t['bg_elevated']};
-                color: {t['text']};
-                border: 1px solid {t['border_strong']};
-                padding: 6px;
-                border-radius: 10px;
-                font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
-                font-size: 12px;
-            }}
-            QMenu::item {{
-                padding: 6px 14px;
-                border-radius: 6px;
-            }}
-            QMenu::item:selected {{
-                background-color: {t['accent_soft']};
-                color: {t['text']};
-            }}
-            QMenu::separator {{
-                height: 1px;
-                background: {t['border']};
-                margin: 4px 8px;
-            }}
-        """)
+        menu.setStyleSheet(self._menu_stylesheet())
         menu.addAction("Open Launcher", self.open_launcher_from_tray)
         menu.addAction("Open Workspace", self.show_workspace)
         menu.addAction("Settings…", self.open_settings)

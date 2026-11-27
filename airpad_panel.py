@@ -1,10 +1,16 @@
+import os
 from pathlib import Path
-from queue import Empty, Queue
+from queue import Empty, Full, Queue
 from threading import Event
 from uuid import uuid4
 
+import qtawesome as qta
 from PyQt6.QtCore import QThread, Qt, pyqtSignal
-from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton
+from PyQt6.QtWidgets import (
+    QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget,
+    QListWidgetItem, QPushButton, QVBoxLayout,
+)
+
 from airpad_bridge import AirPadBridge
 from preferences import PROFILE
 
@@ -57,28 +63,44 @@ class AirPadPage:
         self.workspace = workspace
         self.last_files = None
         self.linked = False
-        self.status = QLabel("Looking for AirPad for Windows...")
+
+        link_card = QFrame(objectName="Card")
+        link_layout = QVBoxLayout(link_card)
+        link_layout.setContentsMargins(16, 14, 16, 14)
+        link_layout.setSpacing(8)
+        self.status = QLabel("Looking for AirPad for Windows…")
         self.status.setWordWrap(True)
-        layout.addWidget(self.status)
+        link_layout.addWidget(self.status)
         self.phones = QComboBox()
         self.phones.setAccessibleName("Connected AirPad phone")
-        layout.addWidget(self.phones)
+        link_layout.addWidget(self.phones)
+        layout.addWidget(link_card)
+
         self.files = QListWidget()
         self.files.setAccessibleName("Files received from AirPad")
         self.files.itemDoubleClicked.connect(self.open_file)
         layout.addWidget(self.files, 1)
+
         row = QHBoxLayout()
-        for text, callback in (
-            ("Open", self.open_file), ("Add to Shelf", self.add_to_shelf),
-            ("Send shelf file", self.send_shelf), ("Send clipboard", self.send_clipboard),
+        row.setSpacing(8)
+        for text, icon_name, primary, callback in (
+            ("Open", "mdi.open-in-new", False, self.open_file),
+            ("Add to Shelf", "mdi.folder-plus-outline", False, self.add_to_shelf),
+            ("Send shelf file", "mdi.send-outline", True, self.send_shelf),
+            ("Send clipboard", "mdi.clipboard-arrow-up-outline", False, self.send_clipboard),
         ):
-            button = QPushButton(text)
+            button = QPushButton(text, icon=qta.icon(icon_name, color="#0d1320" if primary else "#dce5fb"))
+            if primary:
+                button.setObjectName("PrimaryButton")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _, action=callback: action())
             row.addWidget(button)
         layout.addLayout(row)
-        self.feedback = QLabel()
+
+        self.feedback = QLabel(objectName="MutedLabel")
         self.feedback.setWordWrap(True)
         layout.addWidget(self.feedback)
+
         self.monitor = AirPadMonitor(workspace)
         self.monitor.dashboard_updated.connect(self.update)
         self.monitor.offer_finished.connect(self.feedback.setText)
@@ -130,7 +152,6 @@ class AirPadPage:
             self.feedback.setText("Added to your File Shelf.")
 
     def open_file(self, _item=None):
-        import os
         path = self.selected_file()
         if path:
             try:
@@ -139,14 +160,13 @@ class AirPadPage:
                 self.feedback.setText("Could not open the file.")
 
     def offer(self, path):
-        from queue import Full
         phone = self.phones.currentData()
         if not phone:
             self.feedback.setText("Connect your phone in AirPad first.")
             return
         try:
             self.monitor.outbox.put_nowait((phone, [str(path)]))
-            self.feedback.setText("Sending the offer...")
+            self.feedback.setText("Sending the offer…")
         except Full:
             self.feedback.setText("Wait for the pending offers to finish.")
 
@@ -158,7 +178,6 @@ class AirPadPage:
             self.feedback.setText("Select a file in File Shelf first.")
 
     def send_clipboard(self):
-        from PyQt6.QtWidgets import QApplication
         if not self.phones.currentData():
             self.feedback.setText("Connect your phone in AirPad first.")
             return

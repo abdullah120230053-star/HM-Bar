@@ -1,8 +1,9 @@
 import os
 from collections import deque
 
+import qtawesome as qta
 from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton
+from PyQt6.QtWidgets import QCheckBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
 from winsdk.windows.foundation import AsyncStatus
 from winsdk.windows.ui.notifications.management import UserNotificationListener
 
@@ -16,30 +17,43 @@ class NotificationsPage:
         self.history = deque(maxlen=20)
         self.permission_request = None
         prefs = read_json(PREFERENCES)
+
+        card = QFrame(objectName="Card")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(16, 14, 16, 14)
+        card_layout.setSpacing(6)
         self.enabled = QCheckBox("Show Windows notifications on HM-Bar")
         self.enabled.setChecked(prefs.get("windows_notifications", True))
         self.enabled.toggled.connect(self.set_enabled)
-        layout.addWidget(self.enabled)
+        card_layout.addWidget(self.enabled)
         self.previews = QCheckBox("Show sender and message previews")
         self.previews.setChecked(prefs.get("notification_previews", True))
         self.previews.toggled.connect(self.set_previews)
-        layout.addWidget(self.previews)
-        self.status = QLabel(self.island.notif_monitor.status)
+        card_layout.addWidget(self.previews)
+        self.status = QLabel(self.island.notif_monitor.status, objectName="MutedLabel")
         self.status.setWordWrap(True)
-        layout.addWidget(self.status)
+        card_layout.addWidget(self.status)
+        layout.addWidget(card)
+
         self.list = QListWidget()
         self.list.setWordWrap(True)
         self.list.setAccessibleName("Recent HM-Bar notifications")
         layout.addWidget(self.list, 1)
+
         row = QHBoxLayout()
-        for name, action in (
-            ("Enable access", self.request_permission), ("Windows settings", self.open_settings),
-            ("Test alert", self.test), ("Clear", self.clear),
+        row.setSpacing(8)
+        for name, icon_name, action in (
+            ("Enable access", "mdi.shield-check-outline", self.request_permission),
+            ("Windows settings", "mdi.cog-outline", self.open_settings),
+            ("Test alert", "mdi.bell-ring-outline", self.test),
+            ("Clear", "mdi.broom", self.clear),
         ):
-            button = QPushButton(name)
+            button = QPushButton(name, icon=qta.icon(icon_name, color="#dce5fb"))
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(action)
             row.addWidget(button)
         layout.addLayout(row)
+
         self.permission_timer = QTimer(workspace, interval=250)
         self.permission_timer.timeout.connect(self.check_permission)
         self.island.notif_monitor.status_changed.connect(self.status.setText)

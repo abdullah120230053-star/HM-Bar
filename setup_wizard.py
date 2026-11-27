@@ -6,7 +6,7 @@ import time
 import winreg
 from pathlib import Path
 
-from PyQt6.QtCore import QThread, Qt, pyqtSignal
+from PyQt6.QtCore import QThread, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QProgressBar, QPushButton, QStackedWidget,
@@ -14,12 +14,11 @@ from PyQt6.QtWidgets import (
 )
 
 from app_icon import get_app_icon, resource_path
+from preferences import UNINSTALL_KEY, set_autostart_enabled
 
 APP_NAME = "HM-Bar"
 APP_VERSION = "1.1.0"
 PUBLISHER = "HM-Bar Contributors"
-UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\HM-Bar"
-RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def default_install_dir() -> Path:
@@ -126,14 +125,7 @@ class InstallWorker(QThread):
                 winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
                 winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
 
-            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
-                if self.autostart:
-                    winreg.SetValueEx(key, "DynamicIslandPro", 0, winreg.REG_SZ, f'"{app_exe}"')
-                else:
-                    try:
-                        winreg.DeleteValue(key, "DynamicIslandPro")
-                    except FileNotFoundError:
-                        pass
+            set_autostart_enabled(self.autostart, f'"{app_exe}"')
 
             self.progress.emit(100, "Installation complete.")
             self.finished_ok.emit()
@@ -155,6 +147,24 @@ QLabel#Hero {
     font-weight: 700;
 }
 QLabel#Sub { color: #9facca; font-size: 13px; }
+QLabel#StepPill {
+    background: #171d2f;
+    color: #7d8aa8;
+    border: 1px solid rgba(255, 255, 255, 16);
+    border-radius: 10px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}
+QLabel#StepPillActive {
+    background: rgba(139, 182, 255, 36);
+    color: #dce9ff;
+    border: 1px solid #8bb6ff;
+    border-radius: 10px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: 700;
+}
 QFrame#Card {
     background: #171d2f;
     border: 1px solid rgba(255, 255, 255, 22);
@@ -210,13 +220,13 @@ class SetupWizard(QWidget):
         super().__init__()
         self.setWindowTitle(f"HM-Bar Setup · v{APP_VERSION}")
         self.setWindowIcon(get_app_icon())
-        self.setFixedSize(620, 440)
+        self.setFixedSize(640, 470)
         self.setStyleSheet(SETUP_STYLE)
         self.worker = None
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(26, 24, 26, 22)
-        root.setSpacing(16)
+        root.setContentsMargins(26, 22, 26, 22)
+        root.setSpacing(14)
 
         header = QHBoxLayout()
         header.setSpacing(14)
@@ -230,6 +240,16 @@ class SetupWizard(QWidget):
         header.addLayout(h_text, 1)
         root.addLayout(header)
 
+        steps_row = QHBoxLayout()
+        steps_row.setSpacing(6)
+        self.step_pills = []
+        for idx, name in enumerate(("1. Welcome", "2. Options", "3. Install", "4. Ready"), start=0):
+            pill = QLabel(name)
+            self.step_pills.append(pill)
+            steps_row.addWidget(pill)
+        steps_row.addStretch()
+        root.addLayout(steps_row)
+
         self.pages = QStackedWidget()
         root.addWidget(self.pages, 1)
 
@@ -240,12 +260,12 @@ class SetupWizard(QWidget):
         l0.setSpacing(10)
         l0.addWidget(QLabel("<b>Welcome to HM-Bar</b>"))
         desc = QLabel(
-            "This wizard will install HM-Bar and HM-Bar Settings on your computer.\n\n"
-            "Included features:\n"
+            "This wizard installs HM-Bar and HM-Bar Settings for your Windows account.\n\n"
+            "Included in this release:\n"
             "  • Animated Dynamic Island with Default, Liquid Glass, and Notch Nook styles\n"
             "  • Now Playing media controls, interactive seek bar, cover art & synced lyrics\n"
-            "  • Focus timer, Notes, File Shelf, Clipboard history, AirPad & Desktop Tools\n"
-            "  • Windows notification toast feed, system tray icon, and Ctrl+H toggle"
+            "  • Sidebar Workspace: Focus timer, Notes, File Shelf, AirPad, Desktop Tools & Sabri\n"
+            "  • Windows toast notification feed, system tray icon, and Ctrl+H toggle"
         )
         desc.setWordWrap(True)
         l0.addWidget(desc)
@@ -300,7 +320,9 @@ class SetupWizard(QWidget):
         l3.setContentsMargins(22, 20, 22, 20)
         l3.setSpacing(12)
         l3.addWidget(QLabel("<b>HM-Bar is installed and ready</b>"))
-        l3.addWidget(QLabel("Press Ctrl+H at any time to hide or show the island, or double-click it to open the App Launcher.", objectName="Sub"))
+        done_msg = QLabel("Press Ctrl+H at any time to hide or show the island, double-click it to open the App Launcher, or use the system tray icon.", objectName="Sub")
+        done_msg.setWordWrap(True)
+        l3.addWidget(done_msg)
         self.chk_launch = QCheckBox("Launch HM-Bar now")
         self.chk_launch.setChecked(True)
         self.chk_open_settings = QCheckBox("Open HM-Bar Settings to customize theme")
@@ -310,7 +332,6 @@ class SetupWizard(QWidget):
         l3.addStretch()
         self.pages.addWidget(p3)
 
-        # Footer buttons
         footer = QHBoxLayout()
         self.btn_back = QPushButton("Back")
         self.btn_back.clicked.connect(self.go_back)
@@ -335,6 +356,10 @@ class SetupWizard(QWidget):
 
     def _sync_buttons(self):
         idx = self.pages.currentIndex()
+        for i, pill in enumerate(self.step_pills):
+            pill.setObjectName("StepPillActive" if i == idx else "StepPill")
+            pill.style().unpolish(pill)
+            pill.style().polish(pill)
         self.btn_back.setVisible(idx == 1)
         self.btn_cancel.setVisible(idx < 3)
         self.btn_cancel.setEnabled(idx != 2)

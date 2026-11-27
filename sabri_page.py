@@ -3,12 +3,11 @@ import math
 import os
 import subprocess
 import time
-from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
+import qtawesome as qta
 from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QLabel, QPushButton, QVBoxLayout, QWidget
 
 
 class SabriPage(QWidget):
@@ -19,25 +18,43 @@ class SabriPage(QWidget):
         profile = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
         self.path = path or profile / "Sabri" / "hm-bar.json"
         self.setObjectName("sabriPage")
-        layout = QVBoxLayout(self)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        card = QFrame(objectName="Card")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(12)
+
         self.heading = QLabel("Sabri · صبري")
         self.heading.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.heading.setStyleSheet("font-size: 23px; font-weight: 650;")
+        self.heading.setStyleSheet("font-size: 20px; font-weight: 700;")
         layout.addWidget(self.heading)
+
         self.clock = QLabel("--:--")
         self.clock.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.clock.setStyleSheet("font-size: 38px; font-weight: 600;")
+        self.clock.setStyleSheet("font-size: 48px; font-weight: 700;")
         layout.addWidget(self.clock)
-        self.status = QLabel()
+
+        self.status = QLabel(objectName="MutedLabel")
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+
         self.prayer = QLabel()
         self.prayer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.prayer.setStyleSheet("font-size: 13px; font-weight: 600;")
         layout.addWidget(self.prayer)
-        button = QPushButton("Open Sabri focus")
+
+        button = QPushButton("Open Sabri focus", icon=qta.icon("mdi.open-in-new", color="#0d1320"))
+        button.setObjectName("PrimaryButton")
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.clicked.connect(self.open_sabri)
         layout.addWidget(button)
+
+        outer.addWidget(card)
+        outer.addStretch()
+
         self.refresh_timer = QTimer(self, interval=1000)
         self.refresh_timer.timeout.connect(self.refresh)
         self.refresh_timer.start()
@@ -81,7 +98,7 @@ class SabriPage(QWidget):
         if isinstance(prayer, dict):
             try:
                 name = {"fajr": "Fajr", "dhuhr": "Dhuhr", "asr": "Asr", "maghrib": "Maghrib", "isha": "Isha"}.get(prayer["name"])
-                if name and isinstance(prayer.get('display'), str):
+                if name and isinstance(prayer.get("display"), str):
                     self.prayer.setText(f"Next prayer · {name} {prayer['display']}")
                     return
             except (KeyError, ValueError, TypeError):
