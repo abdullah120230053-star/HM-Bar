@@ -1,18 +1,23 @@
-﻿import os
+import os
 import time
-from uuid import uuid4
-from airpad_panel import AirPadPage
-from desktop_tools import DesktopTools
-from preferences import PROFILE
 from pathlib import Path
+from uuid import uuid4
 
-from PyQt6.QtCore import QMimeData, QTimer, Qt, QUrl
+import qtawesome as qta
+from PyQt6.QtCore import QMimeData, QSize, QTimer, Qt, QUrl
 from PyQt6.QtWidgets import (
-    QApplication, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget,
-    QPushButton, QSpinBox, QTabWidget, QTextEdit, QVBoxLayout, QWidget,
+    QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QListWidget, QListWidgetItem, QPushButton, QSpinBox, QTabWidget,
+    QTextEdit, QVBoxLayout, QWidget,
 )
 
-from themes import THEMES
+from airpad_panel import AirPadPage
+from app_icon import get_app_icon
+from desktop_tools import DesktopTools
+from notifications_page import NotificationsPage
+from preferences import PROFILE
+from sabri_page import SabriPage
+from themes import THEMES, theme_tokens
 
 
 class ShelfList(QListWidget):
@@ -27,6 +32,17 @@ class ShelfList(QListWidget):
 
 
 class Workspace(QDialog):
+    _NAV_META = {
+        "Focus": ("mdi.timer-outline", "#b7a6ff", "Pomodoro countdown synced with the collapsed island."),
+        "Notes": ("mdi.note-text-outline", "#f6d38d", "Quick plain-text scratchpad that saves automatically."),
+        "File shelf": ("mdi.folder-outline", "#abadff", "Drop files, screenshots, or web links to keep within reach."),
+        "AirPad": ("mdi.cellphone", "#81dfef", "Transfer shelf items or clipboard content with your paired phone."),
+        "Desktop": ("mdi.laptop", "#9dbfff", "Color picker, Windows OCR, window snap, Git, npm, and Docker tools."),
+        "Clipboard": ("mdi.clipboard-outline", "#9cdaa9", "Opt-in in-memory history of your last five copied items."),
+        "Notifications": ("mdi.bell-outline", "#a4c9ff", "Recent Windows toast alerts delivered to HM-Bar."),
+        "Sabri": ("mdi.book-open-variant", "#b7a6ff", "Mirrored focus timer and next prayer time from Sabri."),
+    }
+
     def __init__(self, island):
         super().__init__(island, Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
         self.island = island
@@ -34,38 +50,111 @@ class Workspace(QDialog):
         self.paused_seconds = 0
         self.finished = False
         self.setWindowTitle("HM-Bar · Workspace")
-        self.resize(490, 365)
-        layout = QVBoxLayout(self)
-        self.tabs = QTabWidget()
-        layout.addWidget(self.tabs)
+        self.setWindowIcon(get_app_icon())
+        self.resize(840, 565)
+        self.setMinimumSize(700, 480)
 
+        root = QHBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # Left navigation rail
+        self.sidebar = QFrame(objectName="Sidebar")
+        self.sidebar.setFixedWidth(212)
+        side_layout = QVBoxLayout(self.sidebar)
+        side_layout.setContentsMargins(14, 18, 14, 16)
+        side_layout.setSpacing(10)
+
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(10)
+        brand_icon = QLabel()
+        brand_icon.setPixmap(get_app_icon().pixmap(28, 28))
+        brand_text = QVBoxLayout()
+        brand_text.setSpacing(0)
+        brand_title = QLabel("HM-Bar", objectName="BrandTitle")
+        brand_sub = QLabel("Workspace", objectName="BrandSub")
+        brand_text.addWidget(brand_title)
+        brand_text.addWidget(brand_sub)
+        brand_row.addWidget(brand_icon)
+        brand_row.addLayout(brand_text)
+        brand_row.addStretch()
+        side_layout.addLayout(brand_row)
+
+        self.nav = QListWidget(objectName="SidebarNav")
+        self.nav.setIconSize(QSize(18, 18))
+        self.nav.setSpacing(3)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        side_layout.addWidget(self.nav, 1)
+
+        settings_btn = QPushButton("Themes & Settings", icon=qta.icon("mdi.cog-outline", color="#d8e2ff"))
+        settings_btn.setObjectName("SidebarAction")
+        settings_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        settings_btn.clicked.connect(island.open_settings)
+        side_layout.addWidget(settings_btn)
+        root.addWidget(self.sidebar)
+
+        # Right content area
+        content_wrap = QWidget(objectName="ContentArea")
+        content_layout = QVBoxLayout(content_wrap)
+        content_layout.setContentsMargins(24, 20, 24, 20)
+        content_layout.setSpacing(14)
+
+        header = QVBoxLayout()
+        header.setSpacing(2)
+        self.page_title = QLabel("Focus", objectName="PageTitle")
+        self.page_subtitle = QLabel(self._NAV_META["Focus"][2], objectName="PageSubtitle")
+        self.page_subtitle.setWordWrap(True)
+        header.addWidget(self.page_title)
+        header.addWidget(self.page_subtitle)
+        content_layout.addLayout(header)
+
+        self.tabs = QTabWidget(objectName="WorkspacePages")
+        self.tabs.tabBar().hide()
+        self.tabs.setDocumentMode(True)
+        content_layout.addWidget(self.tabs, 1)
+        root.addWidget(content_wrap, 1)
+
+        # Page 0: Focus
         focus = self.tab("Focus")
-        self.clock = QLabel()
+        focus_card = QFrame(objectName="Card")
+        focus_card_layout = QVBoxLayout(focus_card)
+        focus_card_layout.setContentsMargins(24, 26, 24, 24)
+        focus_card_layout.setSpacing(18)
+        self.clock = QLabel(objectName="FocusClock")
         self.clock.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.clock.setStyleSheet("font-size: 48px; font-weight: 600;")
-        focus.addWidget(self.clock, 1)
+        focus_card_layout.addWidget(self.clock, 1)
+
         self.minutes = QSpinBox()
         self.minutes.setRange(1, 180)
         self.minutes.setValue(25)
         self.minutes.setSuffix(" min")
         self.minutes.setAccessibleName("Focus duration")
         presets = QHBoxLayout()
+        presets.setSpacing(8)
         for value in (5, 25, 50):
             button = QPushButton(f"{value} min")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _, n=value: self.minutes.setValue(n))
             presets.addWidget(button)
         presets.addWidget(self.minutes)
-        focus.addLayout(presets)
+        focus_card_layout.addLayout(presets)
+
         row = QHBoxLayout()
-        self.toggle = QPushButton("Start")
+        row.setSpacing(10)
+        self.toggle = QPushButton("Start", objectName="PrimaryButton")
+        self.toggle.setCursor(Qt.CursorShape.PointingHandCursor)
         self.toggle.clicked.connect(self.toggle_timer)
         reset = QPushButton("Reset")
+        reset.setCursor(Qt.CursorShape.PointingHandCursor)
         reset.clicked.connect(self.reset_timer)
-        row.addWidget(self.toggle)
-        row.addWidget(reset)
-        focus.addLayout(row)
+        row.addWidget(self.toggle, 2)
+        row.addWidget(reset, 1)
+        focus_card_layout.addLayout(row)
+        focus.addWidget(focus_card)
+        focus.addStretch()
         self.minutes.valueChanged.connect(self.tick)
 
+        # Page 1: Notes
         notes = self.tab("Notes")
         self.notes = QTextEdit()
         self.notes.setAcceptRichText(False)
@@ -76,47 +165,225 @@ class Workspace(QDialog):
         self.note_timer.timeout.connect(self.save_notes)
         self.notes.textChanged.connect(self.note_timer.start)
 
+        # Page 2: File shelf
         shelf = self.tab("File shelf")
-        shelf.addWidget(QLabel("Drop files on this window or add them below."))
+        shelf.addWidget(QLabel("Drop files, screenshots, or links anywhere on the island or here.", objectName="MutedLabel"))
         self.files = ShelfList()
         self.files.setDragEnabled(True)
         self.files.addItems(island.settings.get("file_shelf", []))
         self.files.itemDoubleClicked.connect(self.open_file)
-        shelf.addWidget(self.files)
+        shelf.addWidget(self.files, 1)
         row = QHBoxLayout()
+        row.setSpacing(8)
         for label, callback in [("Add files", self.choose_files), ("Remove", self.remove_file)]:
             button = QPushButton(label)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(callback)
             row.addWidget(button)
         shelf.addLayout(row)
-        self.feedback = QLabel()
+        self.feedback = QLabel(objectName="MutedLabel")
         shelf.addWidget(self.feedback)
         self.setAcceptDrops(True)
+
+        # Remaining pages (preserving exact object graph & tab indices)
         self.airpad = AirPadPage(self, self.tab("AirPad"))
         self.desktop_tools = DesktopTools(self)
+        self.notifications = NotificationsPage(self, self.tab("Notifications"))
+        self.sabri = SabriPage(self)
+        self._add_page(self.sabri, "Sabri")
+
+        self.nav.currentRowChanged.connect(self._on_nav_changed)
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        self.nav.setCurrentRow(0)
 
         self.timer = QTimer(self, interval=250)
         self.timer.timeout.connect(self.tick)
         self.timer.start()
         self.tick()
 
+    def _add_page(self, widget, label):
+        index = self.tabs.addTab(widget, label)
+        icon_name, color, _ = self._NAV_META.get(label, ("mdi.circle-outline", "#9fb8ff", ""))
+        item = QListWidgetItem(qta.icon(icon_name, color=color), f"  {label}")
+        item.setSizeHint(QSize(0, 38))
+        self.nav.addItem(item)
+        return index
+
     def tab(self, label):
         page = QWidget()
         layout = QVBoxLayout(page)
-        self.tabs.addTab(page, label)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        self._add_page(page, label)
         return layout
 
+    def _on_nav_changed(self, index):
+        if 0 <= index < self.tabs.count() and self.tabs.currentIndex() != index:
+            self.tabs.setCurrentIndex(index)
+
+    def _on_tab_changed(self, index):
+        if 0 <= index < self.nav.count() and self.nav.currentRow() != index:
+            self.nav.setCurrentRow(index)
+        label = self.tabs.tabText(index)
+        self.page_title.setText(label)
+        self.page_subtitle.setText(self._NAV_META.get(label, ("", "", ""))[2])
+
     def apply_theme(self, surface, accent):
+        t = theme_tokens(surface, accent)
         self.setStyleSheet(f"""
-            QDialog {{ background: {surface}; }}
-            QLabel {{ color: #f4f5fa; }}
-            QTabWidget::pane {{ border: 1px solid #535965; border-radius: 7px; }}
-            QTabBar::tab, QPushButton, QSpinBox, QTextEdit, QListWidget {{
-                background: #242831; color: #f4f5fa;
-                border: 1px solid #535965; border-radius: 6px; padding: 7px;
+            QDialog {{
+                background: {t['bg']};
+                color: {t['text']};
+                font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+                font-size: 13px;
             }}
-            QTabBar::tab:selected, QPushButton:hover {{ border-color: {accent}; }}
-            QTextEdit, QListWidget {{ selection-background-color: #46516a; }}
+            #Sidebar {{
+                background: {t['bg_elevated']};
+                border-right: 1px solid {t['border']};
+            }}
+            #BrandTitle {{
+                color: {t['text']};
+                font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+                font-size: 16px;
+                font-weight: 700;
+            }}
+            #BrandSub {{
+                color: {t['text_muted']};
+                font-size: 11px;
+                font-weight: 600;
+            }}
+            #SidebarNav {{
+                background: transparent;
+                border: none;
+                outline: none;
+                padding: 4px 0px;
+            }}
+            #SidebarNav::item {{
+                color: {t['text_secondary']};
+                border-radius: 10px;
+                padding: 6px 10px;
+                font-weight: 600;
+            }}
+            #SidebarNav::item:hover {{
+                background: {t['bg_hover']};
+                color: {t['text']};
+            }}
+            #SidebarNav::item:selected {{
+                background: {t['bg_selected']};
+                color: {t['text']};
+                border: 1px solid {t['accent']};
+            }}
+            #SidebarAction {{
+                background: {t['bg_card']};
+                color: {t['text']};
+                border: 1px solid {t['border']};
+                border-radius: 10px;
+                padding: 9px 12px;
+                font-weight: 600;
+                text-align: left;
+            }}
+            #SidebarAction:hover {{
+                border-color: {t['accent']};
+                background: {t['bg_hover']};
+            }}
+            #PageTitle {{
+                color: {t['text']};
+                font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+                font-size: 22px;
+                font-weight: 700;
+            }}
+            #PageSubtitle, #MutedLabel {{
+                color: {t['text_secondary']};
+                font-size: 12px;
+            }}
+            QTabWidget#WorkspacePages::pane {{
+                border: none;
+                background: transparent;
+            }}
+            #Card {{
+                background: {t['bg_elevated']};
+                border: 1px solid {t['border']};
+                border-radius: 16px;
+            }}
+            #FocusClock {{
+                color: {t['text']};
+                font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+                font-size: 56px;
+                font-weight: 700;
+                padding: 8px 0px;
+            }}
+            QLabel {{
+                color: {t['text']};
+            }}
+            QPushButton, QSpinBox, QComboBox {{
+                background: {t['bg_card']};
+                color: {t['text']};
+                border: 1px solid {t['border']};
+                border-radius: 9px;
+                padding: 7px 12px;
+                font-weight: 600;
+            }}
+            QPushButton:hover, QSpinBox:focus, QComboBox:focus {{
+                border-color: {t['accent']};
+                background: {t['bg_hover']};
+            }}
+            QPushButton:pressed {{
+                background: {t['bg_selected']};
+            }}
+            QPushButton#PrimaryButton {{
+                background: {t['accent']};
+                color: {t['accent_text']};
+                border: none;
+                font-weight: 700;
+            }}
+            QPushButton#PrimaryButton:hover {{
+                background: {t['accent_hover']};
+            }}
+            QTextEdit, QListWidget {{
+                background: {t['bg_elevated']};
+                color: {t['text']};
+                border: 1px solid {t['border']};
+                border-radius: 12px;
+                padding: 8px;
+                selection-background-color: {t['accent_soft']};
+            }}
+            QListWidget::item {{
+                padding: 6px 8px;
+                border-radius: 7px;
+            }}
+            QListWidget::item:selected {{
+                background: {t['bg_selected']};
+                color: {t['text']};
+            }}
+            QCheckBox {{
+                color: {t['text']};
+                spacing: 9px;
+                padding: 3px 0;
+            }}
+            QCheckBox::indicator {{
+                width: 16px;
+                height: 16px;
+                border-radius: 5px;
+                border: 1px solid {t['border_strong']};
+                background: {t['bg_input']};
+            }}
+            QCheckBox::indicator:checked {{
+                background: {t['accent']};
+                border-color: {t['accent']};
+            }}
+            QScrollBar:vertical {{
+                background: transparent;
+                width: 8px;
+                margin: 4px 0;
+            }}
+            QScrollBar::handle:vertical {{
+                background: {t['border_strong']};
+                border-radius: 4px;
+                min-height: 24px;
+            }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                height: 0px;
+            }}
         """)
 
     def remaining(self):

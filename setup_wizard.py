@@ -1,0 +1,396 @@
+import os
+import shutil
+import subprocess
+import sys
+import time
+import winreg
+from pathlib import Path
+
+from PyQt6.QtCore import QThread, Qt, pyqtSignal
+from PyQt6.QtWidgets import (
+    QApplication, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QLineEdit, QMessageBox, QProgressBar, QPushButton, QStackedWidget,
+    QVBoxLayout, QWidget,
+)
+
+from app_icon import get_app_icon, resource_path
+
+APP_NAME = "HM-Bar"
+APP_VERSION = "1.1.0"
+PUBLISHER = "HM-Bar Contributors"
+UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\HM-Bar"
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def default_install_dir() -> Path:
+    local = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    return local / "Programs" / "HM-Bar"
+
+
+def create_shortcut(link_path: Path, target_path: Path, icon_path: Path, working_dir: Path, description: str):
+    link_path.parent.mkdir(parents=True, exist_ok=True)
+    ps = (
+        "$ws = New-Object -ComObject WScript.Shell; "
+        f"$sc = $ws.CreateShortcut('{str(link_path).replace(chr(39), chr(39)*2)}'); "
+        f"$sc.TargetPath = '{str(target_path).replace(chr(39), chr(39)*2)}'; "
+        f"$sc.WorkingDirectory = '{str(working_dir).replace(chr(39), chr(39)*2)}'; "
+        f"$sc.IconLocation = '{str(icon_path).replace(chr(39), chr(39)*2)}'; "
+        f"$sc.Description = '{description.replace(chr(39), chr(39)*2)}'; "
+        "$sc.Save()"
+    )
+    subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+
+
+class InstallWorker(QThread):
+    progress = pyqtSignal(int, str)
+    finished_ok = pyqtSignal()
+    failed = pyqtSignal(str)
+
+    def __init__(self, install_dir: Path, start_menu: bool, desktop: bool, autostart: bool):
+        super().__init__()
+        self.install_dir = install_dir
+        self.start_menu = start_menu
+        self.desktop = desktop
+        self.autostart = autostart
+
+    def run(self):
+        try:
+            self.progress.emit(10, "Closing any running HM-Bar instances…")
+            for exe in ("HM-Bar.exe", "HM-Bar-Settings.exe"):
+                subprocess.run(
+                    ["taskkill", "/F", "/IM", exe],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+            time.sleep(0.35)
+
+            self.install_dir.mkdir(parents=True, exist_ok=True)
+            payload_dir = resource_path("payload")
+            if not payload_dir.is_dir():
+                payload_dir = Path(__file__).resolve().parent / "dist"
+
+            files = [
+                (payload_dir / "HM-Bar.exe", self.install_dir / "HM-Bar.exe", 35, "Installing HM-Bar.exe…"),
+                (payload_dir / "HM-Bar-Settings.exe", self.install_dir / "HM-Bar-Settings.exe", 60, "Installing HM-Bar-Settings.exe…"),
+                (payload_dir / "HM-Bar-Uninstall.exe", self.install_dir / "HM-Bar-Uninstall.exe", 72, "Installing uninstaller…"),
+            ]
+            for src, dst, pct, msg in files:
+                if not src.is_file():
+                    raise FileNotFoundError(f"Missing installer payload file: {src.name}")
+                self.progress.emit(pct, msg)
+                shutil.copy2(src, dst)
+
+            ico_src = resource_path("assets/hm-bar.ico")
+            ico_dst = self.install_dir / "hm-bar.ico"
+            if ico_src.is_file():
+                shutil.copy2(ico_src, ico_dst)
+
+            icon_target = ico_dst if ico_dst.is_file() else (self.install_dir / "HM-Bar.exe")
+            app_exe = self.install_dir / "HM-Bar.exe"
+            settings_exe = self.install_dir / "HM-Bar-Settings.exe"
+            uninstall_exe = self.install_dir / "HM-Bar-Uninstall.exe"
+
+            self.progress.emit(82, "Creating Windows shortcuts…")
+            if self.start_menu:
+                sm_dir = Path(os.environ.get("APPDATA", Path.home())) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "HM-Bar"
+                create_shortcut(sm_dir / "HM-Bar.lnk", app_exe, icon_target, self.install_dir, "Launch HM-Bar")
+                create_shortcut(sm_dir / "HM-Bar Settings.lnk", settings_exe, icon_target, self.install_dir, "Customize HM-Bar")
+                create_shortcut(sm_dir / "Uninstall HM-Bar.lnk", uninstall_exe, icon_target, self.install_dir, "Uninstall HM-Bar")
+
+            if self.desktop:
+                desktop_dir = Path(os.environ.get("USERPROFILE", Path.home())) / "Desktop"
+                create_shortcut(desktop_dir / "HM-Bar.lnk", app_exe, icon_target, self.install_dir, "Launch HM-Bar")
+
+            self.progress.emit(92, "Registering application with Windows…")
+            total_kb = sum(
+                (self.install_dir / name).stat().st_size
+                for name in ("HM-Bar.exe", "HM-Bar-Settings.exe", "HM-Bar-Uninstall.exe")
+                if (self.install_dir / name).is_file()
+            ) // 1024
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as key:
+                winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, APP_NAME)
+                winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, APP_VERSION)
+                winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, PUBLISHER)
+                winreg.SetValueEx(key, "DisplayIcon", 0, winreg.REG_SZ, str(icon_target))
+                winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, str(self.install_dir))
+                winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ, f'"{uninstall_exe}"')
+                winreg.SetValueEx(key, "QuietUninstallString", 0, winreg.REG_SZ, f'"{uninstall_exe}" --quiet')
+                winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD, int(total_kb))
+                winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
+                winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
+
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+                if self.autostart:
+                    winreg.SetValueEx(key, "DynamicIslandPro", 0, winreg.REG_SZ, f'"{app_exe}"')
+                else:
+                    try:
+                        winreg.DeleteValue(key, "DynamicIslandPro")
+                    except FileNotFoundError:
+                        pass
+
+            self.progress.emit(100, "Installation complete.")
+            self.finished_ok.emit()
+        except Exception as error:
+            self.failed.emit(str(error))
+
+
+SETUP_STYLE = """
+QWidget {
+    background: #0f131f;
+    color: #eef2ff;
+    font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+    font-size: 13px;
+}
+QLabel { background: transparent; }
+QLabel#Hero {
+    font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+    font-size: 24px;
+    font-weight: 700;
+}
+QLabel#Sub { color: #9facca; font-size: 13px; }
+QFrame#Card {
+    background: #171d2f;
+    border: 1px solid rgba(255, 255, 255, 22);
+    border-radius: 16px;
+}
+QLineEdit {
+    background: #111625;
+    color: #eef2ff;
+    border: 1px solid rgba(255, 255, 255, 28);
+    border-radius: 9px;
+    padding: 8px 11px;
+}
+QLineEdit:focus { border-color: #8bb6ff; }
+QPushButton {
+    background: #212b42;
+    color: #eef2ff;
+    border: 1px solid rgba(255, 255, 255, 26);
+    border-radius: 9px;
+    padding: 8px 16px;
+    font-weight: 600;
+}
+QPushButton:hover { border-color: #9bc0ff; background: #293654; }
+QPushButton#Primary {
+    background: #8bb6ff;
+    color: #0e1628;
+    border: none;
+    font-weight: 700;
+}
+QPushButton#Primary:hover { background: #adcaff; }
+QPushButton:disabled { opacity: 0.5; }
+QCheckBox { spacing: 10px; padding: 3px 0; }
+QCheckBox::indicator {
+    width: 17px; height: 17px; border-radius: 5px;
+    border: 1px solid #657694; background: #111625;
+}
+QCheckBox::indicator:checked { background: #8bb6ff; border: 2px solid #2d4269; }
+QProgressBar {
+    background: #111625;
+    border: 1px solid rgba(255, 255, 255, 20);
+    border-radius: 6px;
+    height: 12px;
+    text-align: center;
+}
+QProgressBar::chunk {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #65e6b7, stop:1 #8bb6ff);
+    border-radius: 5px;
+}
+"""
+
+
+class SetupWizard(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(f"HM-Bar Setup · v{APP_VERSION}")
+        self.setWindowIcon(get_app_icon())
+        self.setFixedSize(620, 440)
+        self.setStyleSheet(SETUP_STYLE)
+        self.worker = None
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(26, 24, 26, 22)
+        root.setSpacing(16)
+
+        header = QHBoxLayout()
+        header.setSpacing(14)
+        icon_lbl = QLabel()
+        icon_lbl.setPixmap(get_app_icon().pixmap(48, 48))
+        header.addWidget(icon_lbl)
+        h_text = QVBoxLayout()
+        h_text.setSpacing(2)
+        h_text.addWidget(QLabel(f"{APP_NAME} Setup", objectName="Hero"))
+        h_text.addWidget(QLabel(f"Version {APP_VERSION} · Windows x64 Desktop Companion", objectName="Sub"))
+        header.addLayout(h_text, 1)
+        root.addLayout(header)
+
+        self.pages = QStackedWidget()
+        root.addWidget(self.pages, 1)
+
+        # Page 0: Welcome
+        p0 = QFrame(objectName="Card")
+        l0 = QVBoxLayout(p0)
+        l0.setContentsMargins(22, 20, 22, 20)
+        l0.setSpacing(10)
+        l0.addWidget(QLabel("<b>Welcome to HM-Bar</b>"))
+        desc = QLabel(
+            "This wizard will install HM-Bar and HM-Bar Settings on your computer.\n\n"
+            "Included features:\n"
+            "  • Animated Dynamic Island with Default, Liquid Glass, and Notch Nook styles\n"
+            "  • Now Playing media controls, interactive seek bar, cover art & synced lyrics\n"
+            "  • Focus timer, Notes, File Shelf, Clipboard history, AirPad & Desktop Tools\n"
+            "  • Windows notification toast feed, system tray icon, and Ctrl+H toggle"
+        )
+        desc.setWordWrap(True)
+        l0.addWidget(desc)
+        l0.addStretch()
+        self.pages.addWidget(p0)
+
+        # Page 1: Options
+        p1 = QFrame(objectName="Card")
+        l1 = QVBoxLayout(p1)
+        l1.setContentsMargins(22, 20, 22, 20)
+        l1.setSpacing(12)
+        l1.addWidget(QLabel("<b>Destination Folder</b>"))
+        dir_row = QHBoxLayout()
+        self.dir_input = QLineEdit(str(default_install_dir()))
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(self.choose_dir)
+        dir_row.addWidget(self.dir_input, 1)
+        dir_row.addWidget(browse)
+        l1.addLayout(dir_row)
+
+        l1.addSpacing(4)
+        l1.addWidget(QLabel("<b>Shortcuts & Startup</b>"))
+        self.chk_start_menu = QCheckBox("Create Start Menu shortcuts")
+        self.chk_start_menu.setChecked(True)
+        self.chk_desktop = QCheckBox("Create Desktop shortcut")
+        self.chk_desktop.setChecked(True)
+        self.chk_autostart = QCheckBox("Start HM-Bar automatically with Windows")
+        self.chk_autostart.setChecked(False)
+        for chk in (self.chk_start_menu, self.chk_desktop, self.chk_autostart):
+            l1.addWidget(chk)
+        l1.addStretch()
+        self.pages.addWidget(p1)
+
+        # Page 2: Progress
+        p2 = QFrame(objectName="Card")
+        l2 = QVBoxLayout(p2)
+        l2.setContentsMargins(22, 24, 22, 24)
+        l2.setSpacing(14)
+        l2.addWidget(QLabel("<b>Installing HM-Bar…</b>"))
+        self.status_lbl = QLabel("Preparing installation…", objectName="Sub")
+        l2.addWidget(self.status_lbl)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setTextVisible(False)
+        l2.addWidget(self.progress)
+        l2.addStretch()
+        self.pages.addWidget(p2)
+
+        # Page 3: Complete
+        p3 = QFrame(objectName="Card")
+        l3 = QVBoxLayout(p3)
+        l3.setContentsMargins(22, 20, 22, 20)
+        l3.setSpacing(12)
+        l3.addWidget(QLabel("<b>HM-Bar is installed and ready</b>"))
+        l3.addWidget(QLabel("Press Ctrl+H at any time to hide or show the island, or double-click it to open the App Launcher.", objectName="Sub"))
+        self.chk_launch = QCheckBox("Launch HM-Bar now")
+        self.chk_launch.setChecked(True)
+        self.chk_open_settings = QCheckBox("Open HM-Bar Settings to customize theme")
+        self.chk_open_settings.setChecked(False)
+        l3.addWidget(self.chk_launch)
+        l3.addWidget(self.chk_open_settings)
+        l3.addStretch()
+        self.pages.addWidget(p3)
+
+        # Footer buttons
+        footer = QHBoxLayout()
+        self.btn_back = QPushButton("Back")
+        self.btn_back.clicked.connect(self.go_back)
+        self.btn_cancel = QPushButton("Cancel")
+        self.btn_cancel.clicked.connect(self.close)
+        self.btn_next = QPushButton("Continue", objectName="Primary")
+        self.btn_next.clicked.connect(self.go_next)
+        footer.addWidget(self.btn_back)
+        footer.addStretch()
+        footer.addWidget(self.btn_cancel)
+        footer.addWidget(self.btn_next)
+        root.addLayout(footer)
+        self._sync_buttons()
+
+    def choose_dir(self):
+        chosen = QFileDialog.getExistingDirectory(self, "Choose Installation Folder", self.dir_input.text())
+        if chosen:
+            path = Path(chosen)
+            if path.name.lower() != "hm-bar":
+                path = path / "HM-Bar"
+            self.dir_input.setText(str(path))
+
+    def _sync_buttons(self):
+        idx = self.pages.currentIndex()
+        self.btn_back.setVisible(idx == 1)
+        self.btn_cancel.setVisible(idx < 3)
+        self.btn_cancel.setEnabled(idx != 2)
+        self.btn_next.setEnabled(idx != 2)
+        self.btn_next.setText({0: "Continue", 1: "Install", 2: "Installing…", 3: "Finish"}[idx])
+
+    def go_back(self):
+        if self.pages.currentIndex() == 1:
+            self.pages.setCurrentIndex(0)
+            self._sync_buttons()
+
+    def go_next(self):
+        idx = self.pages.currentIndex()
+        if idx == 0:
+            self.pages.setCurrentIndex(1)
+            self._sync_buttons()
+        elif idx == 1:
+            target = Path(self.dir_input.text().strip() or str(default_install_dir()))
+            self.pages.setCurrentIndex(2)
+            self._sync_buttons()
+            self.worker = InstallWorker(
+                target,
+                self.chk_start_menu.isChecked(),
+                self.chk_desktop.isChecked(),
+                self.chk_autostart.isChecked(),
+            )
+            self.worker.progress.connect(self._on_progress)
+            self.worker.finished_ok.connect(self._on_done)
+            self.worker.failed.connect(self._on_failed)
+            self.worker.start()
+        elif idx == 3:
+            target = Path(self.dir_input.text().strip() or str(default_install_dir()))
+            if self.chk_launch.isChecked() and (target / "HM-Bar.exe").is_file():
+                subprocess.Popen([str(target / "HM-Bar.exe")], cwd=str(target))
+            if self.chk_open_settings.isChecked() and (target / "HM-Bar-Settings.exe").is_file():
+                subprocess.Popen([str(target / "HM-Bar-Settings.exe")], cwd=str(target))
+            self.close()
+
+    def _on_progress(self, value: int, message: str):
+        self.progress.setValue(value)
+        self.status_lbl.setText(message)
+
+    def _on_done(self):
+        self.pages.setCurrentIndex(3)
+        self._sync_buttons()
+
+    def _on_failed(self, error: str):
+        QMessageBox.critical(self, "Installation failed", error)
+        self.pages.setCurrentIndex(1)
+        self._sync_buttons()
+
+
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    app.setApplicationName("HM-Bar Setup")
+    app.setWindowIcon(get_app_icon())
+    wizard = SetupWizard()
+    wizard.show()
+    sys.exit(app.exec())

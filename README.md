@@ -8,9 +8,16 @@ HM-Bar adds a compact, animated island to the top of your desktop. Hover to chec
 
 ## Get started
 
+### Option 1: Windows Installer (recommended)
+
+1. Download **HM-Bar-Setup.exe** from the [latest Windows x64 release](https://github.com/abdullah120230053-star/HM-Bar/releases/latest).
+2. Run **HM-Bar-Setup.exe** to install HM-Bar, Start Menu/Desktop shortcuts, and the Windows uninstaller.
+
+### Option 2: Portable executables
+
 1. Download **HM-Bar.exe** and **HM-Bar-Settings.exe** from the [latest Windows x64 release](https://github.com/abdullah120230053-star/HM-Bar/releases/latest).
 2. Put both executables in the same folder and open **HM-Bar.exe**.
-3. Double-click the island and choose **Themes & Settings** to customize it.
+3. Double-click the island (or use the system tray icon) and choose **Themes & Settings** to customize it.
 
 | Gesture | What it does |
 | --- | --- |
@@ -61,7 +68,7 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .\.venv\Scripts\python.exe main.py
 ```
 
-To create the portable executables in `dist`, run:
+To create the portable executables and Windows installer (`HM-Bar-Setup.exe`) in `dist`, run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build_exe.ps1

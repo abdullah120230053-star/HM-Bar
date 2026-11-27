@@ -11,7 +11,7 @@ Right-click the island to open **Settings** or **Workspace**. You can also launc
 | Now playing | Show the current track on the collapsed island, switch the expanded panel to Media when a source appears, and optionally disable lyrics requests. |
 | Panel and launcher motion | Choose Smooth, Fast, or Reduced transitions, and turn the launcher animation on or off separately. Appearance shows a live preview of your selected theme, accent, and shape. |
 | Song position | Hover over the Music panel to see elapsed time and duration. Click or drag the seek bar to jump within players that support seeking through Windows. Use arrows for 5-second steps when the bar has focus. |
-| Cover art and synced lyrics | Spotify and other media apps that expose a cover to Windows show it beside the track before lyrics appear. Change the 1?8 second intro and artwork animation in Settings. Turn off Show synced lyrics in Settings or the island menu to keep the track and cover visible. Lyrics stay inside the compact notch, with long lines shortened if needed. |
+| Cover art and synced lyrics | Spotify and other media apps that expose a cover to Windows show it beside the track before lyrics appear. Change the 1–8 second intro and artwork animation in Settings. Turn off Show synced lyrics in Settings or the island menu to keep the track and cover visible. Lyrics stay inside the compact notch, with long lines shortened if needed. |
 | Default panel | Choose which panel to start on. Scroll over the island to switch panels. |
 | Focus | Pick 5, 25, or 50 minutes or enter 1–180 minutes. Pause, resume, or reset the timer. The idle island displays the countdown, and the app alerts you when it ends. |
 | Notes | A plain text scratchpad that saves automatically on this computer. |
@@ -45,3 +45,9 @@ The AirPad page lists up to 30 recent received files. Open a file or add it to t
 Drop a file, image, or web link on the island or Workspace to stash it. Drag shelf entries out to apps that accept file and web links. Middle-click the island for the optional five-item Clipboard history. History entries stay in memory until cleared or the app exits.
 
 **Desktop Tools** provides a battery estimate, Windows sound and power shortcuts, best-effort camera and microphone activity while the Workspace is open, a color picker, local Windows OCR, left and right snapping on unscaled monitors, a manual meeting timer, and Git, npm build, and Docker status for tools installed on the PC. Start with the Windows sound panel to choose an output. AirPad's existing phone-side media and meeting commands continue through its companion. HM-Bar reads media state from Windows.
+
+## Windows notifications
+
+Double-click HM-Bar and choose **Notifications**. If the status says access is off, choose **Enable access** or open **Windows settings** from that panel. When Windows delivers an alert, HM-Bar briefly shows the app name and optionally the sender or message preview. The panel holds the latest 20 new alerts in memory; it ignores older alerts already present at startup. **Clear** empties the list, and switching off message previews removes stored previews.
+
+Turn on desktop notifications in Gmail and allow the site to send notifications in your browser. For WhatsApp, check notification settings in the Windows app or allow notifications for WhatsApp Web. The HM-Bar panel can only display notifications that reach Windows; it does not sign in to email or messaging accounts. Browser alerts may show the browser name when Windows does not include the originating website.

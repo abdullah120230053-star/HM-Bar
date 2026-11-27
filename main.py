@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from collections import deque
 import psutil
 import winreg
 import ctypes
@@ -14,13 +15,15 @@ import os
 import webbrowser
 import subprocess
 
+from app_icon import get_app_icon
 from preferences import PREFERENCES, read_json, save_preferences
 from app_launcher import AppLauncher
 from elided_label import ElidedLabel
 from media_icon import MediaIcon
 from media_seek import MediaSeekBar
 from visibility_hotkey import VisibilityHotkey
-from workspace import THEMES, Workspace
+from themes import THEMES, theme_tokens
+from workspace import Workspace
 from app_styles import get_stylesheet
 from perf_monitor import PerfMonitor
 from media_monitor import MediaMonitor
@@ -31,7 +34,8 @@ from PyQt6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
                              QLabel, QMenu, QPushButton, QGraphicsOpacityEffect, 
                              QGridLayout, QFrame, QProgressBar, QInputDialog,
                              QDialog, QLineEdit, QListWidget, QListWidgetItem,
-                             QComboBox, QScrollArea, QColorDialog, QMessageBox)
+                             QComboBox, QScrollArea, QColorDialog, QMessageBox,
+                             QSystemTrayIcon)
 
                
 DWMWA_SYSTEMBACKDROP_TYPE = 38
@@ -125,6 +129,7 @@ class DynamicIsland(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("HM-Bar")
+        self.setWindowIcon(get_app_icon())
         self.setAcceptDrops(True)
         
                                                                         
@@ -240,7 +245,10 @@ class DynamicIsland(QWidget):
         
                                   
         self.event_title, self.event_text = "", ""
-        self.revert_timer = QTimer(self); self.revert_timer.setSingleShot(True); self.revert_timer.timeout.connect(lambda: self.change_state("Idle"))
+        self.desktop_alerts = deque(maxlen=8)
+        self.active_desktop_alert = None
+        self.revert_timer = QTimer(self, singleShot=True)
+        self.revert_timer.timeout.connect(self.finish_transient)
         
         self.load_settings()
         self.setup_monitors()
@@ -268,8 +276,10 @@ class DynamicIsland(QWidget):
         self.preferences_timer.timeout.connect(self.refresh_preferences)
         self.preferences_timer.start()
         self.launcher = self.create_launcher()
+        self.apply_theme()
         self.launcher_panel_hold = QTimer(self, singleShot=True)
         self.visibility_hotkey = VisibilityHotkey(QApplication.instance(), int(self.winId()), self.toggle_visibility)
+        self.setup_tray()
 
 
     def refresh_preferences(self):
@@ -399,7 +409,10 @@ class DynamicIsland(QWidget):
         custom = QColor(self.settings.get("custom_accent", ""))
         self.accent_color = custom.name() if custom.isValid() else accent or self.get_windows_accent_color()
         self.surface_color = QColor(surface)
+        self.setStyleSheet(get_stylesheet(self.accent_color))
         self.workspace.apply_theme(surface, self.accent_color)
+        if hasattr(self, "launcher"):
+            self.launcher.apply_theme(surface, self.accent_color)
         self.media_seek.set_accent(self.accent_color)
         self.update_content()
 
@@ -442,9 +455,20 @@ class DynamicIsland(QWidget):
             ("AirPad", "mdi.cellphone", "#81dfef", lambda: self.open_workspace_page(3)),
             ("Desktop Tools", "mdi.laptop", "#9dbfff", lambda: self.open_workspace_page(4)),
             ("Clipboard", "mdi.clipboard-outline", "#9cdaa9", lambda: self.open_workspace_page(5)),
+            ("Notifications", "mdi.bell-outline", "#a4c9ff", self.open_notifications),
+            ("Sabri", "mdi.book-open-variant", "#b7a6ff", self.open_sabri),
             ("Themes & Settings", "mdi.cog-outline", "#ded2ff", self.open_settings),
         ]
         return AppLauncher(self, entries)
+
+    def open_sabri(self):
+        self.workspace.tabs.setCurrentWidget(self.workspace.sabri)
+        self.workspace.sabri.refresh()
+        self.show_workspace()
+
+    def open_notifications(self):
+        self.workspace.tabs.setCurrentWidget(self.workspace.notifications.list.parentWidget())
+        self.show_workspace()
 
     def open_workspace_page(self, page):
         self.workspace.tabs.setCurrentIndex(page)
@@ -498,12 +522,46 @@ class DynamicIsland(QWidget):
             return
         super().mouseDoubleClickEvent(event)
 
+    def setup_tray(self):
+        self.tray_icon = QSystemTrayIcon(get_app_icon(), self)
+        self.tray_icon.setToolTip("HM-Bar · Double-click island for launcher · Ctrl+H to hide/show")
+        tray_menu = QMenu()
+        self.tray_toggle_action = tray_menu.addAction("Hide Island (Ctrl+H)", self.toggle_visibility)
+        tray_menu.addAction("Open Launcher", self.open_launcher_from_tray)
+        tray_menu.addAction("Open Workspace", self.show_workspace)
+        tray_menu.addAction("Settings…", self.open_settings)
+        tray_menu.addSeparator()
+        tray_menu.addAction("Quit HM-Bar", self.close)
+        self.tray_icon.setContextMenu(tray_menu)
+        self.tray_icon.activated.connect(self._on_tray_activated)
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray_icon.show()
+
+    def _on_tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+            self.toggle_visibility()
+
+    def open_launcher_from_tray(self):
+        if not self.isVisible():
+            self.toggle_visibility()
+        self.revert_timer.stop()
+        rect = self.get_island_rect().toAlignedRect()
+        rect.moveTopLeft(self.mapToGlobal(rect.topLeft()))
+        self.launcher.open_below(
+            rect, self.screen().availableGeometry(),
+            animated=(self.preferences or {}).get("launcher_animations", True),
+        )
+
     def toggle_visibility(self):
         if self.isVisible():
             self.launcher.close()
+            self.desktop_alerts.clear()
+            self.active_desktop_alert = None
             self.revert_timer.stop()
             self.launcher_panel_hold.stop()
             self.hide()
+            if hasattr(self, "tray_toggle_action"):
+                self.tray_toggle_action.setText("Show Island (Ctrl+H)")
         else:
             self.current_state = "Idle"
             self.recenter_window()
@@ -511,6 +569,8 @@ class DynamicIsland(QWidget):
             self.execute_liquid_transition()
             self.show()
             self.raise_()
+            if hasattr(self, "tray_toggle_action"):
+                self.tray_toggle_action.setText("Hide Island (Ctrl+H)")
 
     def show_workspace(self):
         self.workspace.show()
@@ -584,6 +644,7 @@ class DynamicIsland(QWidget):
         p_rect = rect.adjusted(1, 1, -1, -1)
         radius = self.get_current_radius()
         is_notch = self.island_style == "Notch Nook"
+        is_glass = self.island_style == "Liquid Glass"
 
         if self.charging_phase > 0.0:
             self.paint_charging_ears(painter, rect, radius)
@@ -602,7 +663,17 @@ class DynamicIsland(QWidget):
             for i in range(5): 
                 painter.setBrush(QColor(0, 0, 0, 15 - i*3))
                 painter.drawRoundedRect(rect.adjusted(i, i, -i, -i), radius, radius)
-            painter.setBrush(self.surface_color); painter.drawRoundedRect(rect, radius, radius)
+            if is_glass:
+                glass_base = QColor(self.surface_color)
+                glass_base.setAlpha(212)
+                glass_grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+                glass_grad.setColorAt(0.0, glass_base.lighter(135))
+                glass_grad.setColorAt(0.45, glass_base)
+                glass_grad.setColorAt(1.0, glass_base.darker(115))
+                painter.setBrush(glass_grad)
+            else:
+                painter.setBrush(self.surface_color)
+            painter.drawRoundedRect(rect, radius, radius)
 
         if self._weather_bg_opacity > 0.0:
             self.paint_weather_bg(painter, rect, radius)
@@ -627,10 +698,28 @@ class DynamicIsland(QWidget):
             if self.animation_style == "Glow Sweep": self.paint_glow_sweep(painter, rect, radius)
             elif self.animation_style == "Fluid Blobs": self.paint_fluid_blobs(painter, rect, radius)
             elif self.animation_style == "Neon Border": self.paint_neon_border(painter, rect, radius)
+        elif is_glass:
+            sheen = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+            sheen.setColorAt(0.0, QColor(255, 255, 255, 42))
+            sheen.setColorAt(0.38, QColor(255, 255, 255, 8))
+            sheen.setColorAt(1.0, QColor(255, 255, 255, 0))
+            painter.setBrush(sheen)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(p_rect, radius, radius)
+            rim = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+            rim.setColorAt(0.0, QColor(255, 255, 255, 95))
+            rim.setColorAt(0.5, QColor(255, 255, 255, 36))
+            rim.setColorAt(1.0, QColor(255, 255, 255, 18))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QBrush(rim), 1.3))
+            painter.drawRoundedRect(p_rect, radius, radius)
         else:
             if not is_notch:
                 painter.setBrush(Qt.BrushStyle.NoBrush); painter.setPen(QPen(QColor(255, 255, 255, 30), 1.2))
                 painter.drawRoundedRect(p_rect, radius, radius)
+            else:
+                painter.setBrush(Qt.BrushStyle.NoBrush); painter.setPen(QPen(QColor(255, 255, 255, 26), 1.0))
+                painter.drawPath(self.build_notch_path(p_rect))
 
         if self.shine_phase > 0.0 and self.shine_phase < 1.0:
             self.paint_shine_sweep(painter, rect, radius)
@@ -798,6 +887,12 @@ class DynamicIsland(QWidget):
             self.control_balls.append(ball)
         
         self.content_layout.addWidget(self.header_widget)
+        self.notification_detail = ElidedLabel()
+        self.notification_detail.setFixedHeight(29)
+        self.notification_detail.setContentsMargins(27, 0, 27, 7)
+        self.notification_detail.setStyleSheet("color: #c5d2ee; font-size: 12px;")
+        self.notification_detail.hide()
+        self.content_layout.addWidget(self.notification_detail)
         self.media_seek = MediaSeekBar()
         self.media_seek.hide()
         self.media_seek.seek_requested.connect(self.media_monitor.seek)
@@ -819,7 +914,7 @@ class DynamicIsland(QWidget):
         self.media_monitor = MediaMonitor(self); self.media_monitor.media_updated.connect(self.update_media); self.media_monitor.source_updated.connect(self.update_media_source); self.media_monitor.artwork_updated.connect(self.update_artwork); self.media_monitor.start()
         self.media_monitor.lyrics_updated.connect(self.update_lyrics)
         self.key_monitor = KeyLockMonitor(self); self.key_monitor.lock_changed.connect(self.show_key_event); self.key_monitor.start()
-        self.notif_monitor = NotificationMonitor(self); self.notif_monitor.notification_received.connect(self.show_notification); self.notif_monitor.start()
+        self.notif_monitor = NotificationMonitor(self); self.notif_monitor.notification_received.connect(self.receive_desktop_notification); self.notif_monitor.start()
         
                                               
         loc = self.settings.get("location", "Varanasi, India")
@@ -937,16 +1032,52 @@ class DynamicIsland(QWidget):
         self.execute_liquid_transition()
 
     def show_key_event(self, name, is_on):
+        if self.active_desktop_alert:
+            return
         self.event_title = name; self.event_text = ("ENABLED" if is_on else "DISABLED")
         if self.current_state == "Notify": self.update_feature_view(); self.execute_liquid_transition()
         else: self.change_state("Notify")
         self.revert_timer.start(2500)
 
     def show_notification(self, app, title, text):
+        if self.active_desktop_alert:
+            return
         self.event_title = app; self.event_text = (f"{title}: {text}" if title else text)
         if self.current_state == "Notify": self.update_feature_view(); self.execute_liquid_transition()
         else: self.change_state("Notify")
         self.revert_timer.start(3500)
+
+    def receive_desktop_notification(self, source, title, body):
+        panel = self.workspace.notifications
+        if not panel.enabled.isChecked():
+            return
+        if not panel.previews.isChecked():
+            title, body = "", ""
+        panel.add(source, title, body)
+        if not self.isVisible():
+            return
+        self.desktop_alerts.append((source, title, body))
+        if self.current_state != "Notify":
+            self.show_next_desktop_notification()
+
+    def show_next_desktop_notification(self):
+        self.active_desktop_alert = self.desktop_alerts.popleft()
+        self.current_state = "Notify"
+        self.execute_liquid_transition()
+        self.revert_timer.start(4300)
+
+    def finish_transient(self):
+        self.active_desktop_alert = None
+        if self.isVisible() and self.desktop_alerts:
+            self.show_next_desktop_notification()
+        else:
+            self.change_state("Idle")
+
+    def clear_desktop_notifications(self):
+        self.desktop_alerts.clear()
+        if self.active_desktop_alert:
+            self.revert_timer.stop()
+            self.finish_transient()
 
     def paint_weather_bg(self, painter, rect, radius):
         painter.save()
@@ -1040,6 +1171,12 @@ class DynamicIsland(QWidget):
         return btn
 
     def open_app(self, app_type):
+        if app_type == "perf":
+            try:
+                subprocess.Popen("taskmgr", shell=True)
+            except OSError:
+                pass
+            return
         schemes = {"weather": "bingweather:", "month": "ms-settings:dateandtime"}
         if app_type in schemes: webbrowser.open(schemes[app_type])
 
@@ -1236,7 +1373,7 @@ class DynamicIsland(QWidget):
     def create_perf_panel(self):
         w = QWidget(); l = QVBoxLayout(w); l.setContentsMargins(25, 12, 25, 18); l.setSpacing(12)
         header = QHBoxLayout(); title = QLabel("System Status"); title.setStyleSheet("font-weight: bold; font-size: 15px;")
-        header.addWidget(title); header.addStretch(); header.addWidget(self.create_action_button("month"))           
+        header.addWidget(title); header.addStretch(); header.addWidget(self.create_action_button("perf"))
         l.addLayout(header)
 
                          
@@ -1267,7 +1404,6 @@ class DynamicIsland(QWidget):
         for lb in [self.net_down_L, self.net_up_L]: lb.setStyleSheet("font-size: 12px; font-weight: 600;")
         nv.addWidget(self.net_down_L); nv.addWidget(self.net_up_L); r2.addLayout(nv)
         l.addLayout(r2); return w
-        return w
 
     def create_month_panel(self):
         w = QWidget(); l = QVBoxLayout(w); l.setContentsMargins(25, 8, 25, 18); l.setSpacing(8)
@@ -1428,6 +1564,7 @@ class DynamicIsland(QWidget):
         self.refresh_preferences()
 
     def update_feature_view(self):
+        self.notification_detail.setVisible(self.current_state == "Notify" and bool(self.active_desktop_alert))
         feature = self.features[self.current_feature_index]
         self.media_seek.setVisible(self.current_state == "Hover" and feature == "media" and not self.is_charging)
         if self.current_state == "Idle":
@@ -1435,6 +1572,13 @@ class DynamicIsland(QWidget):
             self.header_widget.show(); self.update_content(); return
         if self.current_state == "Notify":
             self.perf_panel.hide(); self.perf_widget.hide(); self.media_controls.hide(); self.weather_panel.hide(); self.calendar_panel.hide(); self.month_panel.hide(); self.basics_panel.hide(); self.header_widget.show()
+            if self.active_desktop_alert:
+                source, title, body = self.active_desktop_alert
+                icon = "mdi.whatsapp" if "whatsapp" in source.lower() else "mdi.email" if "gmail" in source.lower() else "mdi.bell-outline"
+                self.status_icon.setPixmap(qta.icon(icon, color=self.accent_color).pixmap(19, 19))
+                self.status_text.setText(f"{source} | {title}" if title else source)
+                self.notification_detail.setText(body or "New notification")
+                return
             self.status_icon.setPixmap(qta.icon('mdi.lightning-bolt' if "Lock" in self.event_title else 'mdi.email', color='white').pixmap(18, 18))
             dt = f"{self.event_title} - {self.event_text}"; self.status_text.setText(dt[:45] + "..." if len(dt) > 48 else dt)
             return
@@ -1451,7 +1595,7 @@ class DynamicIsland(QWidget):
                 if self.showing_lyrics and self.media_lyric_text:
                     self.status_text.setText(self.media_lyric_text)
                 else:
-                    self.status_text.setText(" ? ".join(filter(None, (self.media_title, self.media_artist))))
+                    self.status_text.setText(" · ".join(filter(None, (self.media_title, self.media_artist))))
             else: self.status_text.setText("Music Player")
             self.show_media_icon()
 
@@ -1562,7 +1706,8 @@ class DynamicIsland(QWidget):
                 w, h = 290, self.IDLE_H
             else:
                 w, h = self.IDLE_W, self.IDLE_H
-        elif self.current_state == "Notify": w, h = self.NOTIFY_W, self.NOTIFY_H
+        elif self.current_state == "Notify":
+            w, h = (420, 73) if self.active_desktop_alert else (self.NOTIFY_W, self.NOTIFY_H)
         else:
             feature = self.features[self.current_feature_index]
             if feature == "media": w, h = (self.EXPANDED_LYRIC_W, self.MUSIC_H) if self.showing_lyrics else (self.MUSIC_W, self.MUSIC_H)
@@ -1704,9 +1849,36 @@ class DynamicIsland(QWidget):
                     self.revert_timer.start(1200)
 
     def contextMenuEvent(self, event):
-        menu = QMenu(self); menu.setStyleSheet("QMenu { background-color: #1a1a1a; color: #fff; border: 1px solid #333; padding: 4px; border-radius: 6px; } QMenu::item:selected { background-color: " + self.accent_color + "; }")
-        menu.addAction("Settings?", self.open_settings)
+        t = theme_tokens(self.surface_color.name(), self.accent_color)
+        menu = QMenu(self)
+        menu.setStyleSheet(f"""
+            QMenu {{
+                background-color: {t['bg_elevated']};
+                color: {t['text']};
+                border: 1px solid {t['border_strong']};
+                padding: 6px;
+                border-radius: 10px;
+                font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+                font-size: 12px;
+            }}
+            QMenu::item {{
+                padding: 6px 14px;
+                border-radius: 6px;
+            }}
+            QMenu::item:selected {{
+                background-color: {t['accent_soft']};
+                color: {t['text']};
+            }}
+            QMenu::separator {{
+                height: 1px;
+                background: {t['border']};
+                margin: 4px 8px;
+            }}
+        """)
+        menu.addAction("Open Launcher", self.open_launcher_from_tray)
         menu.addAction("Open Workspace", self.show_workspace)
+        menu.addAction("Settings…", self.open_settings)
+        menu.addAction("Notifications", self.open_notifications)
         if self.visibility_hotkey.registered:
             menu.addAction("Hide island (Ctrl+H)", self.toggle_visibility)
         else:
@@ -1722,7 +1894,7 @@ class DynamicIsland(QWidget):
             action.setChecked(self.settings.get("theme", "Obsidian") == name)
             action.triggered.connect(lambda _, selected=name: self.choose_theme(selected))
         themes.addSeparator()
-        themes.addAction("Custom accent?", self.choose_accent)
+        themes.addAction("Custom accent…", self.choose_accent)
         themes.addAction("Reset accent", self.reset_accent)
         startup = menu.addAction("Start with Windows")
         startup.setCheckable(True)
@@ -1748,6 +1920,8 @@ class DynamicIsland(QWidget):
         menu.addSeparator(); qa = menu.addAction("Quit"); qa.triggered.connect(self.close); menu.exec(self.mapToGlobal(event.pos()))
 
     def closeEvent(self, event):
+        if hasattr(self, "tray_icon"):
+            self.tray_icon.hide()
         self.visibility_hotkey.close()
         if self.workspace.note_timer.isActive():
             self.workspace.save_notes()
@@ -1763,6 +1937,10 @@ class DynamicIsland(QWidget):
         QApplication.instance().quit()
 
 if __name__ == "__main__":
-    app = QApplication(sys.argv); island = DynamicIsland(); island.show()
+    app = QApplication(sys.argv)
+    app.setApplicationName("HM-Bar")
+    app.setWindowIcon(get_app_icon())
+    island = DynamicIsland()
+    island.show()
     QTimer.singleShot(100, lambda: (island.update_island_geometry(island.get_island_rect(), island.get_current_radius()), island.content_container.move(0, 0), island.update()))
     sys.exit(app.exec())

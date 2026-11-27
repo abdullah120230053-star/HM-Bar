@@ -1,12 +1,17 @@
+import subprocess
 import sys
+import winreg
+from pathlib import Path
 
 from PyQt6.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, pyqtProperty
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QFormLayout, QFrame,
     QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMessageBox, QPushButton,
     QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
+
+from app_icon import get_app_icon
 from preferences import PROFILE, PREFERENCES, read_json, save_preferences
 from themes import THEMES
 
@@ -14,10 +19,10 @@ from themes import THEMES
 class IslandPreview(QWidget):
     def __init__(self):
         super().__init__()
-        self.setMinimumHeight(174)
+        self.setMinimumHeight(196)
         self.surface = QColor("#101116")
         self.accent = QColor("#8bb6ff")
-        self.notch = False
+        self.shape = "Default"
         self._progress = 1.0
         self.motion = QPropertyAnimation(self, b"progress")
         self.motion.setDuration(410)
@@ -34,29 +39,50 @@ class IslandPreview(QWidget):
 
     def apply(self, surface, accent, shape, animate=True):
         self.surface, self.accent = QColor(surface), QColor(accent)
-        self.notch = shape == "Notch Nook"
+        self.shape = shape
         self.motion.stop()
         self.progress = 1.0
         if animate:
             self.motion.setStartValue(0.0)
             self.motion.setEndValue(1.0)
             self.motion.start()
+        else:
+            self.update()
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         bounds = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         backdrop = QLinearGradient(bounds.topLeft(), bounds.bottomRight())
-        backdrop.setColorAt(0, QColor("#283859"))
-        backdrop.setColorAt(1, QColor("#151b2b"))
+        backdrop.setColorAt(0, QColor("#2a3c61"))
+        backdrop.setColorAt(0.55, QColor("#182238"))
+        backdrop.setColorAt(1, QColor("#111624"))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(backdrop)
-        painter.drawRoundedRect(bounds, 15, 15)
-        width = min(bounds.width() - 34, 148 + self.progress * 57)
-        body = QRectF((self.width() - width) / 2, 1 if self.notch else 29, width, 43)
-        painter.setBrush(self.surface)
-        painter.setPen(QPen(self.accent.darker(165), 1))
-        if self.notch:
+        painter.drawRoundedRect(bounds, 16, 16)
+
+        width = min(bounds.width() - 34, 152 + self.progress * 66)
+        notch = self.shape == "Notch Nook"
+        glass = self.shape == "Liquid Glass"
+        body = QRectF((self.width() - width) / 2, 1 if notch else 34, width, 44)
+
+        if glass:
+            fill = QColor(self.surface)
+            fill.setAlpha(205)
+            grad = QLinearGradient(body.topLeft(), body.bottomLeft())
+            grad.setColorAt(0.0, fill.lighter(135))
+            grad.setColorAt(0.5, fill)
+            grad.setColorAt(1.0, fill.darker(115))
+            painter.setBrush(grad)
+            rim = QLinearGradient(body.topLeft(), body.bottomLeft())
+            rim.setColorAt(0.0, QColor(255, 255, 255, 115))
+            rim.setColorAt(1.0, QColor(255, 255, 255, 25))
+            painter.setPen(QPen(QBrush(rim), 1.3))
+        else:
+            painter.setBrush(self.surface)
+            painter.setPen(QPen(self.accent.darker(155), 1.1))
+
+        if notch:
             path = QPainterPath()
             path.moveTo(body.left() - 11, body.top())
             path.quadTo(body.left(), body.top(), body.left(), body.top() + 11)
@@ -69,38 +95,52 @@ class IslandPreview(QWidget):
             path.closeSubpath()
             painter.drawPath(path)
         else:
-            painter.drawRoundedRect(body, 21, 21)
+            painter.drawRoundedRect(body, 22, 22)
+            if glass:
+                sheen = QLinearGradient(body.topLeft(), body.bottomLeft())
+                sheen.setColorAt(0.0, QColor(255, 255, 255, 45))
+                sheen.setColorAt(0.45, QColor(255, 255, 255, 0))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(sheen)
+                painter.drawRoundedRect(body.adjusted(1, 1, -1, -1), 21, 21)
+
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self.accent)
-        painter.drawEllipse(QPointF(body.left() + 20, body.center().y()), 4, 4)
+        painter.drawEllipse(QPointF(body.left() + 22, body.center().y()), 4.5, 4.5)
         painter.setPen(QColor("#f7f8ff"))
-        painter.drawText(body.adjusted(33, 0, -10, 0), Qt.AlignmentFlag.AlignVCenter, "Now playing")
+        painter.drawText(body.adjusted(35, 0, -12, 0), Qt.AlignmentFlag.AlignVCenter, "Now playing · HM-Bar")
+
+        painter.setPen(QColor("#9cb0d4"))
+        painter.drawText(bounds.adjusted(14, 0, -14, -12), Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft,
+                         f"{self.shape} preview")
 
 
 STYLE = """
-QWidget { background: #111521; color: #eef2ff; font: 13px 'Segoe UI'; }
+QWidget { background: #101420; color: #eef2ff; font: 13px 'Segoe UI Variable Text', 'Segoe UI', sans-serif; }
 QLabel { background: transparent; }
-QLabel#Hero { font-size: 28px; font-weight: 700; }
-QLabel#Muted, QLabel#Status { color: #aab6d0; }
-QFrame#PreviewCard { background: #1a2132; border: 1px solid #344057; border-radius: 17px; }
-QTabWidget::pane { border: 1px solid #344057; border-radius: 13px; top: -1px; background: #1a2132; }
-QWidget#Page { background: #1a2132; border-radius: 13px; }
-QTabBar::tab { border: 1px solid #344057; padding: 8px 13px; border-radius: 8px;
-               background: #192033; color: #bfc9df; margin-right: 4px; }
-QTabBar::tab:selected { background: #33466a; color: #fff; border-color: #83adf7; }
-QComboBox, QSpinBox, QPushButton {
-  background: #242e45; color: #edf2ff; border: 1px solid #425271;
-  border-radius: 8px; padding: 6px 9px; min-height: 20px;
+QLabel#Hero { font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif; font-size: 26px; font-weight: 700; }
+QLabel#Muted, QLabel#Status { color: #9facca; }
+QFrame#PreviewCard { background: #171e30; border: 1px solid rgba(255, 255, 255, 24); border-radius: 18px; }
+QTabWidget::pane { border: 1px solid rgba(255, 255, 255, 22); border-radius: 14px; top: -1px; background: #171e30; }
+QWidget#Page { background: #171e30; border-radius: 14px; }
+QTabBar::tab {
+  border: 1px solid rgba(255, 255, 255, 18); padding: 8px 15px; border-radius: 9px;
+  background: #151c2c; color: #b5c1dc; margin-right: 6px; font-weight: 600;
 }
-QComboBox::drop-down { width: 23px; border: 0; }
-QComboBox::down-arrow { width: 7px; height: 7px; border-right: 1px solid #bfcaff; border-bottom: 1px solid #bfcaff; }
-QComboBox QAbstractItemView { background: #242e45; selection-background-color: #375381; }
-QPushButton:hover, QPushButton:focus, QComboBox:focus, QSpinBox:focus { border-color: #9bc0ff; }
-QPushButton#Save { background: #9bc0ff; color: #111b30; font-weight: 700; padding: 7px 18px; }
-QPushButton#Save:hover { background: #c4dbff; }
+QTabBar::tab:selected { background: #2d4269; color: #ffffff; border-color: #8bb6ff; }
+QComboBox, QSpinBox, QPushButton {
+  background: #212b42; color: #edf2ff; border: 1px solid rgba(255, 255, 255, 28);
+  border-radius: 9px; padding: 6px 11px; min-height: 22px; font-weight: 600;
+}
+QComboBox::drop-down { width: 24px; border: 0; }
+QComboBox::down-arrow { width: 7px; height: 7px; border-right: 1.5px solid #bfcaff; border-bottom: 1.5px solid #bfcaff; }
+QComboBox QAbstractItemView { background: #1e273c; border: 1px solid rgba(255, 255, 255, 30); selection-background-color: #355080; }
+QPushButton:hover, QPushButton:focus, QComboBox:focus, QSpinBox:focus { border-color: #9bc0ff; background: #293654; }
+QPushButton#Save { background: #8bb6ff; color: #0e1729; border: none; font-weight: 700; padding: 8px 20px; }
+QPushButton#Save:hover { background: #adcaff; }
 QCheckBox { background: transparent; spacing: 10px; padding: 4px 0; }
-QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #657694; }
-QCheckBox::indicator:checked { background: #8db7ff; border: 3px solid #354b70; }
+QCheckBox::indicator { width: 17px; height: 17px; border-radius: 5px; border: 1px solid #657694; background: #121827; }
+QCheckBox::indicator:checked { background: #8bb6ff; border: 2px solid #2d4269; }
 """
 
 
@@ -108,20 +148,34 @@ class Settings(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("HM-Bar Settings")
-        self.resize(780, 530)
-        self.setMinimumSize(690, 480)
+        self.setWindowIcon(get_app_icon())
+        self.resize(820, 560)
+        self.setMinimumSize(710, 500)
         self.setStyleSheet(STYLE)
         self.active = {**read_json(PROFILE / "settings.json"), **read_json(PREFERENCES)}
         self.inputs = {}
         self.accent = self.active.get("custom_accent", "")
+
         root = QVBoxLayout(self)
-        root.setContentsMargins(25, 22, 25, 22)
-        root.setSpacing(13)
-        root.addWidget(QLabel("HM-Bar", objectName="Hero"))
-        root.addWidget(QLabel("Customize your island, launcher, and now playing view.", objectName="Muted"))
+        root.setContentsMargins(26, 22, 26, 22)
+        root.setSpacing(14)
+
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        badge = QLabel()
+        badge.setPixmap(get_app_icon().pixmap(38, 38))
+        title_col = QVBoxLayout()
+        title_col.setSpacing(1)
+        title_col.addWidget(QLabel("HM-Bar Settings", objectName="Hero"))
+        title_col.addWidget(QLabel("Customize appearance, media sync, launcher behavior, and Windows startup.", objectName="Muted"))
+        top.addWidget(badge)
+        top.addLayout(title_col, 1)
+        root.addLayout(top)
+
         body = QHBoxLayout()
-        body.setSpacing(14)
+        body.setSpacing(16)
         root.addLayout(body, 1)
+
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         body.addWidget(self.tabs, 3)
@@ -129,12 +183,15 @@ class Settings(QWidget):
         look, look_form = self.page("Appearance")
         self.combo(look_form, "theme", "Theme", list(THEMES), "Obsidian")
         self.combo(look_form, "island_style", "Shape", ["Default", "Liquid Glass", "Notch Nook"], "Default")
+        accent_row = QHBoxLayout()
+        accent_row.setSpacing(8)
         self.accent_button = QPushButton("Choose accent")
         self.accent_button.clicked.connect(self.pick_accent)
-        look_form.addRow("Custom accent", self.accent_button)
         reset = QPushButton("Use theme accent")
         reset.clicked.connect(lambda: self.set_accent(""))
-        look_form.addRow("", reset)
+        accent_row.addWidget(self.accent_button, 1)
+        accent_row.addWidget(reset)
+        look_form.addRow("Custom accent", accent_row)
         self.combo(look_form, "panel_motion", "Panel transitions", ["Smooth", "Fast", "Reduced"], "Smooth")
         look.addStretch()
 
@@ -156,28 +213,34 @@ class Settings(QWidget):
             self.check(media, key, text)
         media.addStretch()
 
-        launcher, launcher_form = self.page("Launcher")
+        launcher, launcher_form = self.page("Launcher & Startup")
         self.combo(launcher_form, "default_panel", "Default panel",
                    ["Media", "Performance", "Weather", "Calendar", "Month", "Basics"], "Performance")
         self.check(launcher, "launcher_animations", "Animate the app launcher")
-        shortcuts = QLabel("Double-click the island to open apps.\nCtrl+H hides or restores the island.", objectName="Muted")
+        self.autostart_check = QCheckBox("Start HM-Bar when Windows signs in")
+        self.autostart_check.setChecked(self._is_autostart_enabled())
+        launcher.addWidget(self.autostart_check)
+        shortcuts = QLabel("Double-click the island to open apps.\nMiddle-click for Clipboard history.\nCtrl+H hides or restores the island.", objectName="Muted")
         launcher.addWidget(shortcuts)
         launcher.addStretch()
 
         card = QFrame(objectName="PreviewCard")
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(14, 13, 14, 14)
+        card_layout.setContentsMargins(16, 15, 16, 16)
+        card_layout.setSpacing(12)
         card_layout.addWidget(QLabel("Live preview"))
         self.preview = IslandPreview()
         card_layout.addWidget(self.preview)
+        card_layout.addWidget(QLabel("Quick theme presets", objectName="Muted"))
         self.swatches = QHBoxLayout()
-        self.swatches.setSpacing(5)
+        self.swatches.setSpacing(8)
         for name, (surface, accent) in THEMES.items():
             swatch = QPushButton()
-            swatch.setFixedSize(28, 28)
+            swatch.setFixedSize(32, 32)
             swatch.setToolTip(name)
             swatch.setAccessibleName(name)
-            swatch.setStyleSheet(f"background:{surface};border-color:{accent or '#8bb6ff'};border-radius:8px;padding:0;")
+            swatch.setCursor(Qt.CursorShape.PointingHandCursor)
+            swatch.setStyleSheet(f"background:{surface};border: 2px solid {accent or '#8bb6ff'};border-radius:10px;padding:0;")
             swatch.clicked.connect(lambda _, theme=name: self.inputs["theme"].setCurrentText(theme))
             self.swatches.addWidget(swatch)
         self.swatches.addStretch()
@@ -186,25 +249,65 @@ class Settings(QWidget):
         body.addWidget(card, 2)
 
         footer = QHBoxLayout()
-        self.status = QLabel("Changes apply when you save.", objectName="Status")
+        footer.setSpacing(10)
+        self.status = QLabel("Changes apply to the running island when you save.", objectName="Status")
         footer.addWidget(self.status, 1)
+        launch_btn = QPushButton("Open HM-Bar")
+        launch_btn.clicked.connect(self.launch_island)
+        footer.addWidget(launch_btn)
         save = QPushButton("Save changes", objectName="Save")
         save.clicked.connect(self.save)
         footer.addWidget(save)
         root.addLayout(footer)
+
         for key in ("theme", "island_style", "panel_motion"):
             self.inputs[key].currentTextChanged.connect(self.update_preview)
         self.tab_animation = None
         self.tabs.currentChanged.connect(self.animate_tab)
         self.set_accent(self.accent)
 
+    def _is_autostart_enabled(self) -> bool:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+                winreg.QueryValueEx(key, "DynamicIslandPro")
+                return True
+        except OSError:
+            return bool(self.active.get("start_with_windows", False))
+
+    def _set_autostart(self, enabled: bool):
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
+            if enabled:
+                if getattr(sys, "frozen", False):
+                    target = Path(sys.executable).with_name("HM-Bar.exe")
+                    command = subprocess.list2cmdline([str(target)])
+                else:
+                    target = Path(__file__).with_name("main.py")
+                    command = subprocess.list2cmdline([str(Path(sys.executable).with_name("pythonw.exe")), str(target)])
+                winreg.SetValueEx(key, "DynamicIslandPro", 0, winreg.REG_SZ, command)
+            else:
+                try:
+                    winreg.DeleteValue(key, "DynamicIslandPro")
+                except FileNotFoundError:
+                    pass
+
+    def launch_island(self):
+        if getattr(sys, "frozen", False):
+            cmd = [str(Path(sys.executable).with_name("HM-Bar.exe"))]
+        else:
+            cmd = [sys.executable, str(Path(__file__).with_name("main.py"))]
+        try:
+            subprocess.Popen(cmd)
+        except OSError as error:
+            QMessageBox.warning(self, "Open HM-Bar", str(error))
+
     def page(self, label):
         page = QWidget(objectName="Page")
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(14, 15, 14, 14)
-        layout.setSpacing(9)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
         form = QFormLayout()
-        form.setVerticalSpacing(9)
+        form.setVerticalSpacing(11)
+        form.setHorizontalSpacing(14)
         layout.addLayout(form)
         self.tabs.addTab(page, label)
         return layout, form
@@ -246,7 +349,7 @@ class Settings(QWidget):
                            self.inputs["panel_motion"].currentText() != "Reduced")
 
     def pick_accent(self):
-        color = QColorDialog.getColor(QColor(self.accent or "#8bb6ff"), self)
+        color = QColorDialog.getColor(QColor(self.accent or "#8bb6ff"), self, "Pick custom accent")
         if color.isValid():
             self.set_accent(color.name())
 
@@ -265,15 +368,18 @@ class Settings(QWidget):
             else:
                 values[key] = control.currentText()
         try:
+            self._set_autostart(self.autostart_check.isChecked())
             save_preferences({**values, "custom_accent": self.accent})
         except OSError as error:
             QMessageBox.warning(self, "Could not save changes", str(error))
             return
-        self.status.setText("Saved. The island will refresh shortly.")
+        self.status.setText("Saved. The running island will update within a second.")
 
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    app.setApplicationName("HM-Bar Settings")
+    app.setWindowIcon(get_app_icon())
     window = Settings()
     window.show()
     sys.exit(app.exec())
