@@ -130,7 +130,3 @@ powershell -ExecutionPolicy Bypass -File .\build_exe.ps1
 Local settings, notes, stashed images, and preferences live under `%LOCALAPPDATA%\DynamicIslandPro`. See [PRO.md](PRO.md) for the complete user guide.
 
 ---
-
-## Credits
-
-HM-Bar is based on [rajsriv/dynamic-island-for-windows](https://github.com/rajsriv/dynamic-island-for-windows) (commit `b4bce08`). Feature research included [NotchIsland](https://github.com/Brozovec/NotchIsland-Windows) and [Peak](https://github.com/AinzDerErste/Peak).
