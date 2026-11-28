@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.1.0)"
+        required: true
+        default: "v1.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Create venv and install dependencies
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+      - name: Run automated test suite
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+      - name: Build Windows executables & installer
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File .\setup\build_exe.ps1
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME) { $env:GITHUB_REF_NAME } elseif ($env:TAG_INPUT) { $env:TAG_INPUT } else { "v1.1.0" }
+          $notes = @"
+          HM-Bar $tag for Windows x64
+
+          ### What's New
+          - **Windows Setup Installer (`HM-Bar-Setup.exe`)**: Custom Setup Wizard & native Windows uninstaller, LZMA-compressed (`HM-Bar.exe` + slim `HM-Bar-Settings.exe` shim)
+          - **13 Signature Animated Themes**: `Formula 1` (apex kerbs, 5-pod gantry lights & DRS airflow), `Anime` (twilight splitting comet, *kira-kira* stars & kinetic streaks), `Cyberpunk`, `Aurora`, `Solar Flare`, `Midnight`, `Matrix`, `Ocean Wave`, `Synthwave`, `Sakura`, `Thunder`, `Galaxy`, and `Obsidian`
+          - **Power & Battery UX**: Instant native `WM_POWERBROADCAST` plug-in surge & unplug shockwave animations plus toggleable idle battery percentage pill
+          - **Crisp Synced Lyrics**: High-contrast frosted lyrics across all themes, instant hover promotion, and `api.lyrics.ovh` fallback
+          - **Settings & Architecture**: Fitted `HM-Bar` logo, instant local IPC reload on Save, non-sticky theme selection, modular `PanelMixin`, and automated unit tests
+          "@
+          $notesFile = Join-Path $env:RUNNER_TEMP "release_notes.md"
+          Set-Content -Path $notesFile -Value $notes -Encoding utf8
+          $assets = @("setup/HM-Bar-Setup.exe", "dist/HM-Bar.exe", "dist/HM-Bar-Settings.exe")
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+            gh release edit $tag --title "HM-Bar $tag" --notes-file $notesFile --latest
+          } else {
+            gh release create $tag @assets --title "HM-Bar $tag" --notes-file $notesFile --latest
+          }
