@@ -289,8 +289,24 @@ class IslandPreview(QWidget):
         painter.setBrush(self.accent)
         painter.drawRoundedRect(QRectF(body.left() + 18, body.top() + 15, 24, 24), 6, 6)
 
-        title_text = "F1 Live · Lights Out & Away" if self.theme_name == "Formula 1" else "Midnight City · M83"
-        sub_text = "♪  Sector 1 · DRS Enabled" if self.theme_name == "Formula 1" else "♪  Waiting in a car…"
+        title_text = {
+            "Formula 1": "F1 Live · Lights Out & Away",
+            "Matrix": "System Online · Follow the Rabbit",
+            "Synthwave": "Nightcall · Kavinsky",
+            "Sakura": "Spring Breeze · Tokyo",
+            "Thunder": "Stormfront · High Voltage",
+            "Ocean Wave": "Deep Tide · Horizon",
+            "Galaxy": "Supermassive · Cosmic",
+        }.get(self.theme_name, "Midnight City · M83")
+        sub_text = {
+            "Formula 1": "♪  Sector 1 · DRS Enabled",
+            "Matrix": "♪  Wake up, Neo…",
+            "Synthwave": "♪  There's something inside you…",
+            "Sakura": "♪  Petals drifting in the wind",
+            "Thunder": "♪  Thunderstruck · Live",
+            "Ocean Wave": "♪  Bioluminescent waves",
+            "Galaxy": "♪  Starlight across the nebula",
+        }.get(self.theme_name, "♪  Waiting in a car…")
 
         painter.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold))
         painter.setPen(QColor("#ffffff"))
@@ -421,8 +437,8 @@ class Settings(QWidget):
         super().__init__()
         self.setWindowTitle("HM-Bar Settings")
         self.setWindowIcon(get_app_icon())
-        self.resize(840, 770)
-        self.setMinimumSize(760, 630)
+        self.resize(860, 815)
+        self.setMinimumSize(780, 660)
         self.setStyleSheet(STYLE)
         self.active = {**read_json(PROFILE / "settings.json"), **read_json(PREFERENCES)}
         self.inputs = {}
@@ -460,7 +476,7 @@ class Settings(QWidget):
             pill.setToolTip(info["tagline"])
             pill.setCursor(Qt.CursorShape.PointingHandCursor)
             pill.clicked.connect(lambda _, t=name: self.select_theme(t))
-            theme_grid.addWidget(pill, idx // 3, idx % 3)
+            theme_grid.addWidget(pill, idx // 4, idx % 4)
             self.theme_pills[name] = pill
         hero_layout.addLayout(theme_grid)
         root.addWidget(hero)

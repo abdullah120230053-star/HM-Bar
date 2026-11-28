@@ -43,6 +43,48 @@ THEME_PROFILES = {
         "icon": "mdi.weather-night",
         "tagline": "Drifting starlight & cobalt nebula",
     },
+    "Matrix": {
+        "surface": "#07130b",
+        "accent": "#00e676",
+        "secondary": "#a7f3d0",
+        "icon": "mdi.code-braces",
+        "tagline": "Cascading digital rain streams",
+    },
+    "Ocean Wave": {
+        "surface": "#071522",
+        "accent": "#0ea5e9",
+        "secondary": "#22d3ee",
+        "icon": "mdi.sine-wave",
+        "tagline": "Rolling tidal crests & shimmer",
+    },
+    "Synthwave": {
+        "surface": "#170b24",
+        "accent": "#ff4ecd",
+        "secondary": "#ffb703",
+        "icon": "mdi.weather-sunset",
+        "tagline": "Retro sunset glow & horizon grid",
+    },
+    "Sakura": {
+        "surface": "#1b0f17",
+        "accent": "#f472b6",
+        "secondary": "#fbcfe8",
+        "icon": "mdi.flower-tulip-outline",
+        "tagline": "Floating cherry blossom petals",
+    },
+    "Thunder": {
+        "surface": "#0d111a",
+        "accent": "#facc15",
+        "secondary": "#60a5fa",
+        "icon": "mdi.weather-lightning",
+        "tagline": "Storm clouds & electric arcs",
+    },
+    "Galaxy": {
+        "surface": "#120c22",
+        "accent": "#c084fc",
+        "secondary": "#f472b6",
+        "icon": "mdi.creation",
+        "tagline": "Orbital rings & cosmic stardust",
+    },
 }
 
 THEMES = {
