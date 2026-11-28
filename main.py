@@ -929,7 +929,7 @@ class DynamicIsland(QWidget, PanelMixin):
             self.equalizer.advance(self.gradient_phase)
         active_theme = resolve_theme_name(self.settings.get("theme"))
         if self.current_state in ("Hover", "Notify") or self.media_state in ("Playing", "Paused") or\
-           (self.animation_style != "Off" and active_theme != "Obsidian") or\
+           (self.animation_style != "Off" and active_theme not in ("Obsidian", "None")) or\
            self._weather_bg_opacity > 0.0 or self._perf_bg_opacity > 0.0 or\
            self._calendar_bg_opacity > 0.0 or self._month_bg_opacity > 0.0: 
             self.update()

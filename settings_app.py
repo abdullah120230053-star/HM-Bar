@@ -359,6 +359,7 @@ QComboBox, QSpinBox, QPushButton {
     border-radius: 9px;
     padding: 6px 12px;
     font-weight: 600;
+    outline: none;
 }
 QComboBox QAbstractItemView {
     background: #161a24;
@@ -430,10 +431,13 @@ class Settings(QWidget):
             icon_color = info["accent"] or "#60a5fa"
             pill = QPushButton(name, icon=qta.icon(info["icon"], color=icon_color))
             pill.setToolTip(info["tagline"])
+            pill.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             pill.setCursor(Qt.CursorShape.PointingHandCursor)
             pill.clicked.connect(lambda _, t=name: self.select_theme(t))
             if total_themes % 4 == 1 and idx == total_themes - 1:
                 theme_grid.addWidget(pill, idx // 4, 1, 1, 2)
+            elif total_themes % 4 == 2 and idx >= total_themes - 2:
+                theme_grid.addWidget(pill, idx // 4, 1 + (idx % 4))
             else:
                 theme_grid.addWidget(pill, idx // 4, idx % 4)
             self.theme_pills[name] = pill

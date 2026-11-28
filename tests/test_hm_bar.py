@@ -52,10 +52,11 @@ class HMBarSuiteTests(unittest.TestCase):
             unused = [(n, ln) for n, ln in imported.items() if n not in used]
             self.assertEqual(unused, [], f"Unused imports in {p.name}: {unused}")
 
-    def test_all_13_themes_contrast_and_painting(self):
-        self.assertEqual(len(THEME_PROFILES), 13)
+    def test_all_14_themes_contrast_and_painting(self):
+        self.assertEqual(len(THEME_PROFILES), 14)
         self.assertEqual(resolve_theme_name("Ember"), "Solar Flare")
         self.assertEqual(resolve_theme_name("Orchid"), "Cyberpunk")
+        self.assertEqual(resolve_theme_name("None"), "None")
         self.assertEqual(resolve_theme_name("unknown"), "Obsidian")
 
         rect = QRectF(0, 0, 400, 68)
@@ -117,7 +118,7 @@ class HMBarSuiteTests(unittest.TestCase):
             s.select_theme("Anime")
             self.assertEqual(s.selected_theme, "Anime")
             self.assertEqual(s.accent, "")
-            self.assertEqual(len(s.theme_pills), 13)
+            self.assertEqual(len(s.theme_pills), 14)
         finally:
             s.close()
 

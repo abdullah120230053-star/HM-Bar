@@ -102,6 +102,8 @@ def paint_theme_signature(
 ):
     """Render each theme's bespoke animated signature effect inside clip_path."""
     name = resolve_theme_name(theme_name)
+    if name == "None":
+        return
     painter.save()
     painter.setClipPath(clip_path)
     p = phase * 2.0 * math.pi

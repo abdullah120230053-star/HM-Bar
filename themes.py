@@ -92,6 +92,13 @@ THEME_PROFILES = {
         "icon": "mdi.star-four-points",
         "tagline": "Twilight comet arc, speed lines & kira-kira stars",
     },
+    "None": {
+        "surface": "#0b0d13",
+        "accent": None,
+        "secondary": "#94a3b8",
+        "icon": "mdi.circle-off-outline",
+        "tagline": "Clean dark pill with no theme animation",
+    },
 }
 
 THEMES = {
