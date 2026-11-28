@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import sys
 import winreg
+import zipfile
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -72,16 +73,26 @@ class InstallWorker(QThread):
             if not payload_dir.is_dir():
                 payload_dir = Path(__file__).resolve().parent.parent / "dist"
 
-            files = [
-                (payload_dir / "HM-Bar.exe", self.install_dir / "HM-Bar.exe", 35, "Installing HM-Bar.exe…"),
-                (payload_dir / "HM-Bar-Settings.exe", self.install_dir / "HM-Bar-Settings.exe", 60, "Installing HM-Bar-Settings.exe…"),
-                (payload_dir / "HM-Bar-Uninstall.exe", self.install_dir / "HM-Bar-Uninstall.exe", 72, "Installing uninstaller…"),
-            ]
-            for src, dst, pct, msg in files:
-                if not src.is_file():
-                    raise FileNotFoundError(f"Missing installer payload file: {src.name}")
-                self.progress.emit(pct, msg)
-                shutil.copy2(src, dst)
+            zip_payload = payload_dir / "payload.zip"
+            if zip_payload.is_file():
+                self.progress.emit(35, "Extracting HM-Bar application suite…")
+                with zipfile.ZipFile(zip_payload, "r") as zf:
+                    for idx, name in enumerate(("HM-Bar.exe", "HM-Bar-Settings.exe", "HM-Bar-Uninstall.exe"), start=1):
+                        if name not in zf.namelist():
+                            raise FileNotFoundError(f"Missing installer payload file: {name}")
+                        self.progress.emit(25 + idx * 16, f"Extracting {name}…")
+                        zf.extract(name, self.install_dir)
+            else:
+                files = [
+                    (payload_dir / "HM-Bar.exe", self.install_dir / "HM-Bar.exe", 35, "Installing HM-Bar.exe…"),
+                    (payload_dir / "HM-Bar-Settings.exe", self.install_dir / "HM-Bar-Settings.exe", 60, "Installing HM-Bar-Settings.exe…"),
+                    (payload_dir / "HM-Bar-Uninstall.exe", self.install_dir / "HM-Bar-Uninstall.exe", 72, "Installing uninstaller…"),
+                ]
+                for src, dst, pct, msg in files:
+                    if not src.is_file():
+                        raise FileNotFoundError(f"Missing installer payload file: {src.name}")
+                    self.progress.emit(pct, msg)
+                    shutil.copy2(src, dst)
 
             ico_src = resource_path("assets/hm-bar.ico")
             ico_dst = self.install_dir / "hm-bar.ico"

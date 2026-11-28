@@ -6,6 +6,7 @@ from pathlib import Path
 import qtawesome as qta
 from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QTimer, Qt, pyqtProperty
 from PyQt6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PyQt6.QtNetwork import QLocalSocket
 from PyQt6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QColorDialog, QComboBox,
     QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel,
@@ -650,6 +651,8 @@ class Settings(QWidget):
     def select_theme(self, name: str):
         resolved = resolve_theme_name(name)
         self.selected_theme = resolved
+        self.accent = ""
+        self.accent_button.setText("Choose color…")
         self.update_preview()
 
     def _autostart_command(self) -> str:
@@ -750,15 +753,29 @@ class Settings(QWidget):
         except OSError as error:
             QMessageBox.warning(self, "Could not save changes", str(error))
             return
+        self._notify_running_island()
         self.status.setStyleSheet("color: #6ee7b7; font-weight: 600;")
         self.status.setText("Saved · Applied to HM-Bar.")
 
+    def _notify_running_island(self):
+        sock = QLocalSocket(self)
+        sock.connectToServer("hm_bar_ipc_v1")
+        if sock.waitForConnected(80):
+            sock.write(b"reload\n")
+            sock.flush()
+            sock.waitForBytesWritten(80)
+            sock.disconnectFromServer()
 
-if __name__ == "__main__":
+
+def run_settings() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("HM-Bar Settings")
     app.setFont(QFont("Segoe UI", 10))
     app.setWindowIcon(get_app_icon())
     window = Settings()
     window.show()
-    sys.exit(app.exec())
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(run_settings())

@@ -14,15 +14,17 @@ if ($LASTEXITCODE -ne 0) { throw "Icon generation failed ($LASTEXITCODE)." }
     --specpath "build" --name HM-Bar --icon "$ico" `
     --collect-all winsdk --collect-all qtawesome `
     --hidden-import winsdk.windows.ui.notifications.management `
+    --hidden-import settings_app --hidden-import island_panels --hidden-import PyQt6.QtNetwork `
     --add-data "$cfg;." `
     --add-data "$ico;assets" "$root\main.py"
 if ($LASTEXITCODE -ne 0) { throw "Island build failed ($LASTEXITCODE)." }
 
 & $python -m PyInstaller --clean --noconfirm --noconsole --onefile `
     --specpath "build" --name HM-Bar-Settings --icon "$ico" `
-    --collect-all qtawesome `
-    --add-data "$ico;assets" "$root\settings_app.py"
-if ($LASTEXITCODE -ne 0) { throw "Settings build failed ($LASTEXITCODE)." }
+    --exclude-module PyQt6 --exclude-module winsdk --exclude-module PIL `
+    --exclude-module psutil --exclude-module qtawesome --exclude-module requests `
+    "$root\setup\settings_shim.py"
+if ($LASTEXITCODE -ne 0) { throw "Settings shim build failed ($LASTEXITCODE)." }
 
 & $python -m PyInstaller --clean --noconfirm --noconsole --onefile `
     --specpath "build" --paths "$root" --name HM-Bar-Uninstall --icon "$ico" `
@@ -31,14 +33,16 @@ if ($LASTEXITCODE -ne 0) { throw "Settings build failed ($LASTEXITCODE)." }
     "$root\setup\uninstaller.py"
 if ($LASTEXITCODE -ne 0) { throw "Uninstaller build failed ($LASTEXITCODE)." }
 
+$payloadZip = Join-Path $root "build\payload.zip"
+& $python -c "import zipfile; z = zipfile.ZipFile(r'$payloadZip', 'w', compression=zipfile.ZIP_LZMA, compresslevel=9); [z.write(f'dist/{n}', n) for n in ('HM-Bar.exe','HM-Bar-Settings.exe','HM-Bar-Uninstall.exe')]; z.close()"
+if ($LASTEXITCODE -ne 0) { throw "Payload archive failed ($LASTEXITCODE)." }
+
 & $python -m PyInstaller --clean --noconfirm --noconsole --onefile `
     --specpath "build" --paths "$root" --distpath "$root\setup" --name HM-Bar-Setup --icon "$ico" `
     --exclude-module winsdk --exclude-module PIL --exclude-module psutil `
-    --exclude-module qtawesome --exclude-module requests `
+    --exclude-module qtawesome --exclude-module requests --exclude-module PyQt6.QtNetwork `
     --add-data "$ico;assets" `
-    --add-data "$root\dist\HM-Bar.exe;payload" `
-    --add-data "$root\dist\HM-Bar-Settings.exe;payload" `
-    --add-data "$root\dist\HM-Bar-Uninstall.exe;payload" `
+    --add-data "$payloadZip;payload" `
     "$root\setup\setup_wizard.py"
 if ($LASTEXITCODE -ne 0) { throw "Setup wizard build failed ($LASTEXITCODE)." }
 

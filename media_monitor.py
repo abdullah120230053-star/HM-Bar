@@ -22,8 +22,9 @@ LRCLIB_HEADERS = {
 
 
 def _clean_query_part(text: str) -> str:
-    cleaned = re.sub(r"\s*[\(\[].*?(feat\.|ft\.|remaster|version|edit|live|mono|stereo|deluxe|audio|video).*?[\)\]]", "", text, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\s*[-–—]\s*(remaster|single|live|acoustic|radio edit|feat\.).*$", "", cleaned, flags=re.IGNORECASE)
+    cleaned = text.replace("\u2019", "'").replace("\u2018", "'")
+    cleaned = re.sub(r"\s*[\(\[].*?(feat\.|ft\.|remaster|version|edit|live|mono|stereo|deluxe|audio|video|from ).*?[\)\]]", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*[-–—]\s*(remaster|single|live|acoustic|radio edit|feat\.|topic).*$", "", cleaned, flags=re.IGNORECASE)
     return " ".join(cleaned.split()).strip()
 
 
@@ -400,6 +401,8 @@ class MediaMonitor(QThread):
                     search_queries.append({"artist_name": clean_artist, "track_name": clean_title})
                     search_queries.append({"q": f"{clean_artist} {clean_title}"})
                 search_queries.append({"q": clean_title})
+                if " - " in clean_title:
+                    search_queries.append({"q": clean_title.split(" - ", 1)[0].strip()})
 
                 for params in search_queries:
                     resp = requests.get(
@@ -418,8 +421,10 @@ class MediaMonitor(QThread):
                 if plain_fallback:
                     return self.distribute_plain_lyrics(plain_fallback, duration_sec)
                 if clean_artist and clean_title:
+                    a_enc = requests.utils.quote(clean_artist, safe="")
+                    t_enc = requests.utils.quote(clean_title, safe="")
                     ovh = requests.get(
-                        f"https://api.lyrics.ovh/v1/{clean_artist}/{clean_title}",
+                        f"https://api.lyrics.ovh/v1/{a_enc}/{t_enc}",
                         headers=LRCLIB_HEADERS,
                         timeout=4,
                     )
@@ -440,12 +445,22 @@ class MediaMonitor(QThread):
             await self.check_lyric_sync()
 
     def distribute_plain_lyrics(self, plain_text: str, duration_sec: float):
-        lines = [line.strip() for line in plain_text.splitlines() if line.strip()]
+        lines = [
+            line.strip() for line in plain_text.splitlines()
+            if line.strip() and not re.fullmatch(r"[\[\(].{1,32}[\]\)]", line.strip())
+        ]
         if not lines:
             return []
-        total = duration_sec if duration_sec > 15 else max(len(lines) * 4.0, 60.0)
-        step = max(2.2, (total * 0.9) / len(lines))
-        return [(round(i * step, 2), line) for i, line in enumerate(lines)]
+        total = duration_sec if duration_sec > 15 else max(len(lines) * 3.8, 60.0)
+        weights = [max(10, len(line)) for line in lines]
+        weight_sum = sum(weights)
+        usable = total * 0.90
+        result = []
+        cursor = 0.0
+        for line, w in zip(lines, weights):
+            result.append((round(cursor, 2), line))
+            cursor += max(1.8, usable * (w / weight_sum))
+        return result
 
     def parse_lrc(self, lrc_text):
         lyrics = []
