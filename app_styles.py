@@ -13,7 +13,7 @@ def get_stylesheet(accent_color: str = "#8bb6ff") -> str:
 
     QLabel {{
         color: #f5f7ff;
-        font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+        font-family: 'Segoe UI', sans-serif;
     }}
 
     QLabel#TitleLabel {{
@@ -62,7 +62,7 @@ def get_stylesheet(accent_color: str = "#8bb6ff") -> str:
         color: #f5f7ff;
         border-radius: 16px;
         border: 1px solid rgba(255, 255, 255, 24);
-        font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+        font-family: 'Segoe UI', sans-serif;
         font-size: 12px;
         font-weight: 600;
         padding: 4px 12px;

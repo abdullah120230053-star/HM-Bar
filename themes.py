@@ -1,19 +1,68 @@
 from PyQt6.QtGui import QColor
 
-THEMES = {
-    "Obsidian": ("#101116", None),
-    "Aurora": ("#102622", "#65e6b7"),
-    "Midnight": ("#111d38", "#89b3ff"),
-    "Ember": ("#331918", "#ff9a76"),
-    "Orchid": ("#281836", "#dfadff"),
+THEME_PROFILES = {
+    "Obsidian": {
+        "surface": "#0e1016",
+        "accent": None,
+        "secondary": "#94a3b8",
+        "icon": "mdi.circle-slice-8",
+        "tagline": "Stealth glass specular sweep",
+    },
+    "Formula 1": {
+        "surface": "#140b0e",
+        "accent": "#e10600",
+        "secondary": "#ffd166",
+        "icon": "mdi.flag-checkered",
+        "tagline": "DRS speed streaks & pit telemetry",
+    },
+    "Cyberpunk": {
+        "surface": "#0d0a1a",
+        "accent": "#00f5d4",
+        "secondary": "#ff2a85",
+        "icon": "mdi.flash",
+        "tagline": "Dual cyan-magenta laser scan",
+    },
+    "Aurora": {
+        "surface": "#0a1818",
+        "accent": "#2dd4bf",
+        "secondary": "#38bdf8",
+        "icon": "mdi.waves",
+        "tagline": "Flowing polar northern lights",
+    },
+    "Solar Flare": {
+        "surface": "#180f0b",
+        "accent": "#ff7b00",
+        "secondary": "#ff2e63",
+        "icon": "mdi.fire",
+        "tagline": "Rising embers & warm corona",
+    },
+    "Midnight": {
+        "surface": "#0c1324",
+        "accent": "#60a5fa",
+        "secondary": "#a78bfa",
+        "icon": "mdi.weather-night",
+        "tagline": "Drifting starlight & cobalt nebula",
+    },
 }
+
+THEMES = {
+    name: (info["surface"], info["accent"])
+    for name, info in THEME_PROFILES.items()
+}
+
+
+def resolve_theme_name(name: str | None) -> str:
+    if name in THEME_PROFILES:
+        return name
+    aliases = {"Ember": "Solar Flare", "Orchid": "Cyberpunk"}
+    return aliases.get(name or "", "Obsidian")
 
 
 def rgba(hex_color: str, alpha: float) -> str:
     """Convert a hex color to an rgba(...) CSS string with alpha in [0, 1]."""
     color = QColor(hex_color)
     if not color.isValid():
-        color = QColor("#8bb6ff")
+        color = QColor("#60a5fa")
     return f"rgba({color.red()}, {color.green()}, {color.blue()}, {max(0, min(255, round(alpha * 255)))})"
 
 
@@ -22,7 +71,7 @@ def mix_hex(base_hex: str, overlay_hex: str, weight: float) -> str:
     base = QColor(base_hex)
     over = QColor(overlay_hex)
     if not base.isValid():
-        base = QColor("#101116")
+        base = QColor("#0e1016")
     if not over.isValid():
         over = QColor("#ffffff")
     t = max(0.0, min(1.0, weight))
@@ -36,8 +85,8 @@ def theme_tokens(surface_hex: str, accent_hex: str) -> dict:
     """Derive cohesive dark-surface tokens from a theme surface and accent color."""
     surface = QColor(surface_hex)
     accent = QColor(accent_hex)
-    s_hex = surface.name() if surface.isValid() else "#101116"
-    a_hex = accent.name() if accent.isValid() else "#8bb6ff"
+    s_hex = surface.name() if surface.isValid() else "#0e1016"
+    a_hex = accent.name() if accent.isValid() else "#60a5fa"
     return {
         "bg": s_hex,
         "bg_elevated": mix_hex(s_hex, "#ffffff", 0.055),

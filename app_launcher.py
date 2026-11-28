@@ -16,7 +16,7 @@ class AppLauncher(QWidget):
         outer.addWidget(self.surface)
 
         layout = QVBoxLayout(self.surface)
-        layout.setContentsMargins(20, 18, 20, 20)
+        layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(12)
 
         header = QHBoxLayout()
@@ -42,23 +42,29 @@ class AppLauncher(QWidget):
         self.tiles = []
         self._columns = 4 if len(entries) >= 12 else 3
         for index, (name, icon, color, action) in enumerate(entries):
-            tile = QPushButton(name, icon=qta.icon(icon, color=color), objectName="AppTile")
+            display_name = name.replace("&", "&&")
+            tile = QPushButton(display_name, icon=qta.icon(icon, color=color), objectName="AppTile")
             tile.setIconSize(QSize(20, 20))
-            tile.setMinimumSize(134, 48)
+            tile.setMinimumSize(178, 50)
             tile.setCursor(Qt.CursorShape.PointingHandCursor)
             tile.setProperty("launcher_name", name.lower())
             tile.clicked.connect(lambda _, callback=action: self.run(callback))
             self.grid.addWidget(tile, index // self._columns, index % self._columns)
             self.tiles.append((tile, action))
 
+        self.empty_label = QLabel("No matching apps or panels.", objectName="LauncherEmpty")
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label.hide()
+        layout.addWidget(self.empty_label)
+
         self.apply_theme("#101116", "#8bb6ff")
 
         self.fade = QPropertyAnimation(self, b"windowOpacity")
-        self.fade.setDuration(190)
+        self.fade.setDuration(210)
         self.fade.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.slide = QPropertyAnimation(self, b"pos")
-        self.slide.setDuration(260)
-        self.slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.slide.setDuration(280)
+        self.slide.setEasingCurve(QEasingCurve.Type.OutBack)
 
     def apply_theme(self, surface_hex: str, accent_hex: str):
         t = theme_tokens(surface_hex, accent_hex)
@@ -70,28 +76,33 @@ class AppLauncher(QWidget):
             }}
             #LauncherTitle {{
                 color: {t['text']};
-                font: 700 16px 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+                font: 700 16px 'Segoe UI', sans-serif;
             }}
             #LauncherHint {{
                 color: {t['text_muted']};
                 background: {t['bg_card']};
                 border: 1px solid {t['border']};
                 border-radius: 9px;
-                padding: 3px 9px;
-                font: 600 11px 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+                padding: 4px 10px;
+                font: 600 11px 'Segoe UI', sans-serif;
             }}
             #LauncherSearch {{
                 background: {t['bg_input']};
                 color: {t['text']};
                 border: 1px solid {t['border']};
                 border-radius: 11px;
-                padding: 7px 12px;
-                font: 13px 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+                padding: 8px 12px;
+                font: 13px 'Segoe UI', sans-serif;
                 selection-background-color: {t['accent_soft']};
             }}
             #LauncherSearch:focus {{
                 border-color: {t['accent']};
                 background: {t['bg_card']};
+            }}
+            #LauncherEmpty {{
+                color: {t['text_muted']};
+                padding: 16px;
+                font: 13px 'Segoe UI', sans-serif;
             }}
             #AppTile {{
                 text-align: left;
@@ -100,7 +111,7 @@ class AppLauncher(QWidget):
                 border-radius: 13px;
                 color: {t['text']};
                 background: {t['bg_card']};
-                font: 600 12px 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+                font: 600 12px 'Segoe UI', sans-serif;
             }}
             #AppTile:hover, #AppTile:focus {{
                 border-color: {t['accent']};
@@ -122,6 +133,7 @@ class AppLauncher(QWidget):
                 visible.append(tile)
         for index, tile in enumerate(visible):
             self.grid.addWidget(tile, index // self._columns, index % self._columns)
+        self.empty_label.setVisible(not visible)
         self.adjustSize()
 
     def _launch_first_visible(self):
@@ -146,7 +158,7 @@ class AppLauncher(QWidget):
         self.slide.stop()
         self.fade.stop()
         self.setWindowOpacity(0.0 if animated else 1.0)
-        self.move(end + QPoint(0, -10) if animated else end)
+        self.move(end + QPoint(0, -14) if animated else end)
         self.show()
         self.search.setFocus()
         if animated:

@@ -234,7 +234,7 @@ class Workspace(QDialog):
             QDialog {{
                 background: {t['bg']};
                 color: {t['text']};
-                font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+                font-family: 'Segoe UI', sans-serif;
                 font-size: 13px;
             }}
             #Sidebar {{
@@ -243,7 +243,7 @@ class Workspace(QDialog):
             }}
             #BrandTitle {{
                 color: {t['text']};
-                font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+                font-family: 'Segoe UI', sans-serif;
                 font-size: 16px;
                 font-weight: 700;
             }}
@@ -288,7 +288,7 @@ class Workspace(QDialog):
             }}
             #PageTitle {{
                 color: {t['text']};
-                font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+                font-family: 'Segoe UI', sans-serif;
                 font-size: 22px;
                 font-weight: 700;
             }}
@@ -307,7 +307,7 @@ class Workspace(QDialog):
             }}
             #FocusClock {{
                 color: {t['text']};
-                font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+                font-family: 'Segoe UI', sans-serif;
                 font-size: 56px;
                 font-weight: 700;
                 padding: 8px 0px;

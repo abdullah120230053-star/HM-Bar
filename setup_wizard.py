@@ -7,6 +7,7 @@ import winreg
 from pathlib import Path
 
 from PyQt6.QtCore import QThread, pyqtSignal
+from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QMessageBox, QProgressBar, QPushButton, QStackedWidget,
@@ -137,12 +138,12 @@ SETUP_STYLE = """
 QWidget {
     background: #0f131f;
     color: #eef2ff;
-    font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+    font-family: 'Segoe UI', sans-serif;
     font-size: 13px;
 }
 QLabel { background: transparent; }
 QLabel#Hero {
-    font-family: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+    font-family: 'Segoe UI', sans-serif;
     font-size: 24px;
     font-weight: 700;
 }
@@ -415,6 +416,7 @@ class SetupWizard(QWidget):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setApplicationName("HM-Bar Setup")
+    app.setFont(QFont("Segoe UI", 10))
     app.setWindowIcon(get_app_icon())
     wizard = SetupWizard()
     wizard.show()

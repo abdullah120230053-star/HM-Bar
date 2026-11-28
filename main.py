@@ -7,8 +7,8 @@ import ctypes
 import datetime
 import math
 import qtawesome as qta
-from PyQt6.QtCore import Qt, QTimer, QRect, QRectF, QPropertyAnimation, QEasingCurve, QPoint, QParallelAnimationGroup, QPointF, pyqtProperty
-from PyQt6.QtGui import (QCursor, QPainter, QColor, QBrush, QPaintEvent, 
+from PyQt6.QtCore import Qt, QTimer, QRect, QRectF, QPropertyAnimation, QVariantAnimation, QEasingCurve, QPoint, QParallelAnimationGroup, QPointF, pyqtProperty
+from PyQt6.QtGui import (QCursor, QPainter, QColor, QFont, QBrush, QPaintEvent, 
                          QLinearGradient, QRadialGradient, QConicalGradient, QPen, QPainterPath, QRegion, QPixmap, QTransform)
 import json
 import os
@@ -22,7 +22,8 @@ from elided_label import ElidedLabel
 from media_icon import MediaIcon
 from media_seek import MediaSeekBar
 from visibility_hotkey import VisibilityHotkey
-from themes import THEMES, theme_tokens
+from themes import THEMES, resolve_theme_name, theme_tokens
+from theme_fx import paint_theme_signature
 from workspace import Workspace
 from app_styles import get_stylesheet
 from perf_monitor import PerfMonitor
@@ -54,6 +55,55 @@ def run_quick_action(command):
         webbrowser.open(command)
     else:
         subprocess.Popen(command, shell=True)
+
+
+class EqualizerWidget(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(22, 18)
+        self._playing = False
+        self._phase = 0.0
+        self._accent = QColor("#8bb6ff")
+        self._levels = [0.24, 0.24, 0.24, 0.24]
+
+    def set_state(self, playing: bool, accent: QColor):
+        self._playing = playing
+        if accent.isValid() and accent != QColor(0, 0, 0):
+            self._accent = accent
+        self.update()
+
+    def advance(self, phase: float):
+        targets = []
+        for i in range(4):
+            if self._playing:
+                val = 0.28 + 0.72 * abs(math.sin(phase * 2 * math.pi * (2.6 + i * 0.35) + i * 1.15))
+            else:
+                val = 0.22
+            targets.append(val)
+        changed = False
+        for i, tgt in enumerate(targets):
+            nxt = self._levels[i] + (tgt - self._levels[i]) * 0.28
+            if abs(nxt - self._levels[i]) > 0.004:
+                self._levels[i] = nxt
+                changed = True
+        if changed:
+            self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        bar_w = 3.0
+        gap = 2.4
+        total_w = 4 * bar_w + 3 * gap
+        start_x = (self.width() - total_w) / 2.0
+        for i, lvl in enumerate(self._levels):
+            h = max(3.5, (self.height() - 4) * lvl)
+            x = start_x + i * (bar_w + gap)
+            y = (self.height() - h) / 2.0
+            color = self._accent.lighter(120) if i % 2 == 0 else self._accent
+            painter.setBrush(color)
+            painter.drawRoundedRect(QRectF(x, y, bar_w, h), 1.5, 1.5)
 
 
 class ControlBall(QPushButton):
@@ -144,7 +194,7 @@ class DynamicIsland(QWidget):
         self.accent_color = self.get_windows_accent_color()
         self.album_accent_color = QColor(0, 0, 0)
         self.gradient_phase = 0.0
-        self.animation_style = "Fluid Blobs"
+        self.animation_style = "Theme Signature"
         self.island_style = "Default" 
         
         self.setObjectName("IslandWidget")
@@ -158,7 +208,8 @@ class DynamicIsland(QWidget):
         self.island_w_anim = QPropertyAnimation(self, b"island_w")
         self.island_h_anim = QPropertyAnimation(self, b"island_h")
         for anim in [self.island_w_anim, self.island_h_anim]:
-            anim.setDuration(850); anim.setEasingCurve(QEasingCurve.Type.OutExpo)
+            anim.setDuration(520)
+            anim.setEasingCurve(QEasingCurve.Type.OutBack)
             
         self.shine_phase = -1.0
         self.shine_anim = QPropertyAnimation(self, b"shine_phase")
@@ -292,7 +343,7 @@ class DynamicIsland(QWidget):
             if key in preferences:
                 self.settings[key] = preferences[key]
         self.island_style = self.settings.get("island_style", "Default")
-        self.animation_style = self.settings.get("animation_style", "Fluid Blobs")
+        self.animation_style = self.settings.get("animation_style", "Theme Signature")
         self.media_monitor.priority = preferences.get("media_priority", "Auto")
         self.media_monitor.lyrics_enabled = preferences.get("lyrics_enabled", True)
         if not self.media_monitor.lyrics_enabled:
@@ -384,7 +435,7 @@ class DynamicIsland(QWidget):
         
         self.compatibility_mode = self.settings.get("compatibility_mode", False)
         self.island_style = self.settings.get("island_style", "Default")
-        self.animation_style = self.settings.get("animation_style", "Fluid Blobs")
+        self.animation_style = self.settings.get("animation_style", "Theme Signature")
         
         if hasattr(self, 'weather_monitor'):
             self.weather_monitor.city = self.settings.get("location", "Varanasi, India")
@@ -413,7 +464,7 @@ class DynamicIsland(QWidget):
                 border: 1px solid {t['border_strong']};
                 padding: 6px;
                 border-radius: 10px;
-                font-family: 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+                font-family: 'Segoe UI', sans-serif;
                 font-size: 12px;
             }}
             QMenu::item {{
@@ -431,12 +482,22 @@ class DynamicIsland(QWidget):
             }}
         """
 
+    def _apply_lyric_alpha(self, alpha: float):
+        if not hasattr(self, "lyric_strip"):
+            return
+        tint = QColor(self.accent_color).lighter(135)
+        a = max(40, min(255, int(255 * float(alpha))))
+        self.lyric_strip.setStyleSheet(f"color: rgba({tint.red()}, {tint.green()}, {tint.blue()}, {a}); font-size: 12px; font-weight: 600;")
+
     def apply_theme(self):
-        surface, accent = THEMES.get(self.settings.get("theme"), THEMES["Obsidian"])
+        theme_key = resolve_theme_name(self.settings.get("theme"))
+        surface, accent = THEMES[theme_key]
         custom = QColor(self.settings.get("custom_accent", ""))
         self.accent_color = custom.name() if custom.isValid() else accent or self.get_windows_accent_color()
         self.surface_color = QColor(surface)
         self.setStyleSheet(get_stylesheet(self.accent_color))
+        if hasattr(self, "lyric_strip"):
+            self._apply_lyric_alpha(1.0)
         self.workspace.apply_theme(surface, self.accent_color)
         if hasattr(self, "launcher"):
             self.launcher.apply_theme(surface, self.accent_color)
@@ -766,6 +827,15 @@ class DynamicIsland(QWidget):
         can_anim = (self.current_state in ("Hover", "Notify") and self.features[self.current_feature_index] == "media") or\
                    (self.current_state == "Idle" and self.features[self.current_feature_index] == "media" and self.media_state in ("Playing", "Paused"))
         
+        if self.animation_style != "Off":
+            paint_theme_signature(
+                painter,
+                QRectF(rect),
+                clip_path,
+                self.settings.get("theme"),
+                self.gradient_phase,
+                QColor(self.accent_color),
+            )
         if can_anim:
             if self.animation_style == "Glow Sweep": self.paint_glow_sweep(painter, rect, radius)
             elif self.animation_style == "Fluid Blobs": self.paint_fluid_blobs(painter, rect, radius)
@@ -834,7 +904,7 @@ class DynamicIsland(QWidget):
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
 
     def paint_glow_sweep(self, painter, rect, radius):
-        glow = QColor(self.album_accent_color); glow.setAlpha(120)
+        glow = QColor(self.album_accent_color); glow.setAlpha(78)
         gradient = QLinearGradient(0, 0, rect.width(), 0); gradient.setSpread(QLinearGradient.Spread.RepeatSpread)
         gradient.setColorAt(0.0, Qt.GlobalColor.transparent); gradient.setColorAt(0.5, glow); gradient.setColorAt(1.0, Qt.GlobalColor.transparent)
         brush = QBrush(gradient); transform = QTransform(); transform.translate(self.gradient_phase * rect.width() * 2, 0); brush.setTransform(transform)
@@ -842,7 +912,7 @@ class DynamicIsland(QWidget):
 
     def paint_fluid_blobs(self, painter, rect, radius):
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        glow_color = QColor(self.album_accent_color); glow_color.setAlpha(100); p = self.gradient_phase * 2 * math.pi
+        glow_color = QColor(self.album_accent_color); glow_color.setAlpha(72); p = self.gradient_phase * 2 * math.pi
         x1, y1 = rect.width() * (0.2 + 0.15 * math.sin(p)), rect.height() * (0.5 + 0.25 * math.cos(p))
         g1 = QRadialGradient(x1, y1, rect.width() * 0.45); g1.setColorAt(0, glow_color); g1.setColorAt(1, Qt.GlobalColor.transparent)
         painter.setBrush(g1); self._draw_shape(painter, rect, radius)
@@ -866,7 +936,13 @@ class DynamicIsland(QWidget):
     def update_animation(self):
         self.gradient_phase = (self.gradient_phase + 0.005) % 1.0
         self.weather_bg_phase = (self.weather_bg_phase + 0.003) % 1.0
+        if hasattr(self, "equalizer") and self.equalizer.isVisible():
+            eq_accent = self.album_accent_color if self.album_accent_color != QColor(0, 0, 0) else QColor(self.accent_color)
+            self.equalizer.set_state(self.media_state == "Playing", eq_accent)
+            self.equalizer.advance(self.gradient_phase)
+        active_theme = resolve_theme_name(self.settings.get("theme"))
         if self.current_state in ("Hover", "Notify") or self.media_state in ("Playing", "Paused") or\
+           (self.animation_style != "Off" and active_theme != "Obsidian") or\
            self._weather_bg_opacity > 0.0 or self._perf_bg_opacity > 0.0 or\
            self._calendar_bg_opacity > 0.0 or self._month_bg_opacity > 0.0: 
             self.update()
@@ -922,6 +998,9 @@ class DynamicIsland(QWidget):
         self.cpu_label = QLabel("CPU: 0%"); self.cpu_label.setObjectName("PerfLabel")
         self.ram_label = QLabel("RAM: 0%"); self.ram_label.setObjectName("PerfLabel")
         self.perf_layout.addWidget(self.cpu_label); self.perf_layout.addWidget(self.ram_label)
+        self.equalizer = EqualizerWidget()
+        self.equalizer.hide()
+        self.header_layout.addWidget(self.equalizer)
         self.header_layout.addWidget(self.media_controls); self.header_layout.addWidget(self.perf_widget); self.media_controls.hide(); self.perf_widget.hide()
         
                             
@@ -942,6 +1021,16 @@ class DynamicIsland(QWidget):
             self.control_balls.append(ball)
         
         self.content_layout.addWidget(self.header_widget)
+        self.lyric_strip = ElidedLabel()
+        self.lyric_strip.setFixedHeight(24)
+        self.lyric_strip.setContentsMargins(25, 0, 25, 2)
+        self._apply_lyric_alpha(1.0)
+        self.lyric_fade = QVariantAnimation(self)
+        self.lyric_fade.setDuration(240)
+        self.lyric_fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.lyric_fade.valueChanged.connect(self._apply_lyric_alpha)
+        self.lyric_strip.hide()
+        self.content_layout.addWidget(self.lyric_strip)
         self.notification_detail = ElidedLabel()
         self.notification_detail.setFixedHeight(29)
         self.notification_detail.setContentsMargins(27, 0, 27, 7)
@@ -1453,12 +1542,14 @@ class DynamicIsland(QWidget):
                 self.status_text.setText(self.workspace.desktop_tools.meeting_status())
                 self.status_icon.setPixmap(qta.icon("mdi.timer-outline", color=self.accent_color).pixmap(18, 18))
             elif self.show_compact_media():
+                self.equalizer.setVisible(True)
                 if self.showing_lyrics and self.media_lyric_text:
-                    self.status_text.setText(self.media_lyric_text)
+                    self.status_text.setText(f"♪ {self.media_lyric_text}")
                 else:
                     self.status_text.setText(self.media_title)
                 self.show_media_icon()
             else:
+                self.equalizer.hide()
                 now = datetime.datetime.now(); ts = now.strftime("%I:%M %p").lstrip("0"); self.status_text.setText(f"{now.strftime('%a')}, {ts}")
                 self.status_icon.setPixmap(qta.icon('mdi.circle', color=self.accent_color).pixmap(18, 18))
         self.update()
@@ -1533,19 +1624,26 @@ class DynamicIsland(QWidget):
         if not (self.preferences or {}).get("lyrics_enabled", True):
             text = ""
         self.pending_lyric = text
-        if self.cover_intro.isActive() and text:
+        # In Hover mode show lyrics immediately; in Idle mode wait briefly for artwork intro
+        hover_media = self.current_state == "Hover" and self.features[self.current_feature_index] == "media"
+        if self.cover_intro.isActive() and text and not hover_media:
             return
         was_showing = self.showing_lyrics
+        line_changed = text != self.media_lyric_text
         self.media_lyric_text = text
         self.showing_lyrics = bool(text)
-        media_visible = self.current_state == "Idle" and self.show_compact_media()
-        media_visible |= self.current_state == "Hover" and self.features[self.current_feature_index] == "media"
+        media_visible = (self.current_state == "Idle" and self.show_compact_media()) or hover_media
         if media_visible and was_showing != self.showing_lyrics:
             self.execute_liquid_transition()
-        elif self.current_state == "Hover" and media_visible:
+        elif hover_media:
             self.update_feature_view()
         else:
             self.update_content()
+        if line_changed and text and hover_media and hasattr(self, "lyric_fade"):
+            self.lyric_fade.stop()
+            self.lyric_fade.setStartValue(0.25)
+            self.lyric_fade.setEndValue(1.0)
+            self.lyric_fade.start()
 
     def toggle_lyrics(self, enabled):
         try:
@@ -1558,11 +1656,15 @@ class DynamicIsland(QWidget):
     def update_feature_view(self):
         self.notification_detail.setVisible(self.current_state == "Notify" and bool(self.active_desktop_alert))
         feature = self.features[self.current_feature_index]
-        self.media_seek.setVisible(self.current_state == "Hover" and feature == "media" and not self.is_charging)
+        hover_media = self.current_state == "Hover" and feature == "media" and not self.is_charging
+        show_hover_lyric = hover_media and self.showing_lyrics and bool(self.media_lyric_text)
+        self.lyric_strip.setVisible(show_hover_lyric)
+        self.media_seek.setVisible(hover_media)
         if self.current_state == "Idle":
             self.perf_panel.hide(); self.perf_widget.hide(); self.media_controls.hide(); self.weather_panel.hide(); self.calendar_panel.hide(); self.month_panel.hide(); self.basics_panel.hide()
             self.header_widget.show(); self.update_content(); return
         if self.current_state == "Notify":
+            self.equalizer.hide()
             self.perf_panel.hide(); self.perf_widget.hide(); self.media_controls.hide(); self.weather_panel.hide(); self.calendar_panel.hide(); self.month_panel.hide(); self.basics_panel.hide(); self.header_widget.show()
             if self.active_desktop_alert:
                 source, title, body = self.active_desktop_alert
@@ -1583,13 +1685,16 @@ class DynamicIsland(QWidget):
             self.update_quick_action()
         if feature == "perf": self.status_text.setText("Performance Status"); self.status_icon.setPixmap(qta.icon('mdi.speedometer', color='white').pixmap(18, 18))
         elif feature == "media":
+            self.equalizer.setVisible(self.media_state in ("Playing", "Paused"))
             if self.media_state in ("Playing", "Paused"):
+                self.status_text.setText(" · ".join(filter(None, (self.media_title, self.media_artist))))
                 if self.showing_lyrics and self.media_lyric_text:
-                    self.status_text.setText(self.media_lyric_text)
-                else:
-                    self.status_text.setText(" · ".join(filter(None, (self.media_title, self.media_artist))))
-            else: self.status_text.setText("Music Player")
+                    self.lyric_strip.setText(f"♪  {self.media_lyric_text}")
+            else:
+                self.status_text.setText("Music Player")
             self.show_media_icon()
+        else:
+            self.equalizer.hide()
 
     def wheelEvent(self, event):
         if self.current_state == "Hover" and not self.is_editing_tasks:
@@ -1701,7 +1806,7 @@ class DynamicIsland(QWidget):
             w, h = (420, 73) if self.active_desktop_alert else (self.NOTIFY_W, self.NOTIFY_H)
         else:
             feature = self.features[self.current_feature_index]
-            if feature == "media": w, h = (self.EXPANDED_LYRIC_W, self.MUSIC_H) if self.showing_lyrics else (self.MUSIC_W, self.MUSIC_H)
+            if feature == "media": w, h = (self.EXPANDED_LYRIC_W, 104) if (self.showing_lyrics and self.media_lyric_text) else (self.MUSIC_W, self.MUSIC_H)
             elif feature == "perf": w, h = self.PERF_W, self.PERF_H
             elif feature == "weather": w, h = self.WEATHER_W, self.WEATHER_H
             elif feature == "calendar": 
@@ -1748,6 +1853,9 @@ class DynamicIsland(QWidget):
             self.content_opacity.setOpacity(1.0)
             self.update_feature_view()
             return
+        curve = QEasingCurve.Type.OutExpo if self.current_state == "Idle" else QEasingCurve.Type.OutBack
+        self.island_w_anim.setEasingCurve(curve)
+        self.island_h_anim.setEasingCurve(curve)
         for animation in (self.island_w_anim, self.island_h_anim, self.opacity_anim):
             animation.setDuration(duration)
         self.opacity_anim.setStartValue(self.content_opacity.opacity())
@@ -1869,7 +1977,7 @@ class DynamicIsland(QWidget):
         startup.triggered.connect(self.set_autostart)
 
         am = menu.addMenu("Animation Style")
-        for s in ["Glow Sweep", "Fluid Blobs", "Neon Border", "Off"]:
+        for s in ["Theme Signature", "Glow Sweep", "Fluid Blobs", "Neon Border", "Off"]:
             a = am.addAction(s); a.setCheckable(True); a.setChecked(self.animation_style == s); a.triggered.connect(lambda _, st=s: self.set_animation_style(st))
         sm = menu.addMenu("Island Style")
         for s in ["Default", "Liquid Glass", "Notch Nook"]:
@@ -1906,6 +2014,7 @@ class DynamicIsland(QWidget):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setApplicationName("HM-Bar")
+    app.setFont(QFont("Segoe UI", 10))
     app.setWindowIcon(get_app_icon())
     island = DynamicIsland()
     island.show()

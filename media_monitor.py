@@ -1,24 +1,39 @@
 import asyncio
 import base64
 import datetime
+import io
 import re
 import time
 import requests
-import io
-from PyQt6.QtCore import QThread, pyqtSignal
-from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager, GlobalSystemMediaTransportControlsSessionPlaybackStatus
-from winsdk.windows.storage.streams import DataReader
-from winsdk.windows.security.cryptography import CryptographicBuffer
 from PIL import Image
+from PyQt6.QtCore import QThread, pyqtSignal
+from winsdk.windows.media.control import (
+    GlobalSystemMediaTransportControlsSessionManager,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+)
+from winsdk.windows.security.cryptography import CryptographicBuffer
+from winsdk.windows.storage.streams import DataReader
+
 from media_seek import TrackTimeline
 
+LRCLIB_HEADERS = {
+    "User-Agent": "HM-Bar/1.1.0 (https://github.com/abdullah120230053-star/HM-Bar)"
+}
+
+
+def _clean_query_part(text: str) -> str:
+    cleaned = re.sub(r"\s*[\(\[].*?(feat\.|ft\.|remaster|version|edit|live|mono|stereo|deluxe|audio|video).*?[\)\]]", "", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*[-–—]\s*(remaster|single|live|acoustic|radio edit|feat\.).*$", "", cleaned, flags=re.IGNORECASE)
+    return " ".join(cleaned.split()).strip()
+
+
 class MediaMonitor(QThread):
-    media_updated = pyqtSignal(str, str, str, str)                                     
+    media_updated = pyqtSignal(str, str, str, str)
     artwork_updated = pyqtSignal(bytes)
     timeline_updated = pyqtSignal(object)
     seek_completed = pyqtSignal(int, bool)
     source_updated = pyqtSignal(str)
-    lyrics_updated = pyqtSignal(str)                     
+    lyrics_updated = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -26,19 +41,19 @@ class MediaMonitor(QThread):
         self.loop = None
         self.manager = None
         self.current_session = None
-        self.lyrics = []                                
+        self.lyrics = []
         self.last_lyric_sent = ""
         self.current_title = ""
         self.current_artist = ""
         self.last_state = ""
-        self.priority = 'Auto'
+        self.priority = "Auto"
         self.lyrics_enabled = True
-        self.source_id = ''
+        self.source_id = ""
         self.lyric_track = None
         self.track_id = 0
         self.published_timeline = None
-        self.artwork = b''
-        self.album_accent = '#000000'
+        self.artwork = b""
+        self.album_accent = "#000000"
 
     def run(self):
         self.loop = asyncio.new_event_loop()
@@ -50,7 +65,7 @@ class MediaMonitor(QThread):
 
     async def monitor_media(self):
         self.manager = await GlobalSystemMediaTransportControlsSessionManager.request_async()
-        
+
         next_refresh = 0
         while self._is_running:
             if time.monotonic() >= next_refresh:
@@ -66,51 +81,51 @@ class MediaMonitor(QThread):
         if not self.lyrics_enabled:
             if self.lyrics:
                 self.lyrics = []
+                self.last_lyric_sent = ""
                 self.lyrics_updated.emit("")
             return
         if not self.current_session or not self.lyrics:
             return
-        
-        try:
-                                                    
-            timeline = await self.loop.run_in_executor(None, self.get_safe_timeline)
-            if not timeline:
-                return
-            
-                                          
-            now = datetime.datetime.now(datetime.timezone.utc)
-            
-                                           
-            try:
-                last_updated = timeline.last_updated_time
-                pos_base = timeline.position.total_seconds()
-            except:
-                return
 
-            delta = (now - last_updated).total_seconds()
-            
-                                                                            
-            pos_sec = pos_base + (max(0, delta) if self.last_state == "Playing" else 0)
-            
-                                   
+        try:
+            snapshot = await self.loop.run_in_executor(None, self.get_timeline, self.current_session)
+            if snapshot is not None:
+                pos_sec = snapshot.position_ms / 1000.0
+            else:
+                timeline = await self.loop.run_in_executor(None, self.get_safe_timeline)
+                if not timeline:
+                    return
+                pos_base = timeline.position.total_seconds()
+                last_updated = timeline.last_updated_time
+                now = datetime.datetime.now(datetime.timezone.utc)
+                delta = (now - last_updated).total_seconds()
+                if not 0.0 <= delta <= 600.0:
+                    delta = 0.0
+                pos_sec = max(0.0, pos_base + (delta if self.last_state == "Playing" else 0.0))
+
             current_line = ""
             for ts, text in self.lyrics:
                 if pos_sec >= ts:
                     current_line = text
                 else:
                     break
-            
+            if not current_line and self.lyrics:
+                # Before the first timestamped verse, show the first non-empty line if within 3s of start
+                first_ts, first_text = next(((t, txt) for t, txt in self.lyrics if txt), (None, ""))
+                if first_ts is not None and first_ts <= 4.0:
+                    current_line = first_text
+
             if current_line != self.last_lyric_sent:
                 self.last_lyric_sent = current_line
                 self.lyrics_updated.emit(current_line)
-        except:
+        except Exception:
             pass
 
     def get_safe_timeline(self):
         try:
             if self.current_session:
                 return self.current_session.get_timeline_properties()
-        except:
+        except Exception:
             pass
         return None
 
@@ -147,15 +162,14 @@ class MediaMonitor(QThread):
                 if self.last_state != "Idle":
                     self.last_state = "Idle"
                     self.lyrics = []
+                    self.last_lyric_sent = ""
                     self.lyrics_updated.emit("")
                     self.media_updated.emit("Idle", "", "", "#000000")
                 return
 
             try:
-                                                     
                 info = await self.loop.run_in_executor(None, self.get_safe_playback_info)
-            except Exception as e:
-                                                                                
+            except Exception:
                 self.current_session = None
                 self.media_updated.emit("Idle", "", "", "#000000")
                 return
@@ -166,7 +180,6 @@ class MediaMonitor(QThread):
                 return
 
             status = info.playback_status
-            
             state_str = "Idle"
             if status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.PLAYING:
                 state_str = "Playing"
@@ -199,6 +212,8 @@ class MediaMonitor(QThread):
                     self.current_artist = ""
                     self.last_state = "Idle"
                     self.lyrics = []
+                    self.last_lyric_sent = ""
+                    self.lyrics_updated.emit("")
                     self.media_updated.emit("Idle", "", "", "#000000")
         except Exception as e:
             if "remote procedure call failed" in str(e).lower() or "0x800706be" in str(e).lower():
@@ -227,11 +242,20 @@ class MediaMonitor(QThread):
             position = timeline.position.total_seconds()
             if info.playback_status.name == "PLAYING":
                 age = datetime.datetime.now(datetime.timezone.utc) - timeline.last_updated_time
-                rate = info.playback_rate if info.playback_rate is not None else 1.0
-                position += max(0.0, age.total_seconds()) * rate
+                delta_s = age.total_seconds()
+                if 0.0 <= delta_s <= 600.0:
+                    rate = info.playback_rate if info.playback_rate is not None else 1.0
+                    position += delta_s * rate
             position = max(start, min(end, round(position * 1000)))
-            return TrackTimeline(self.track_id, start, end, position, earliest, latest,
-                                 info.controls.is_playback_position_enabled and earliest < latest)
+            return TrackTimeline(
+                self.track_id,
+                start,
+                end,
+                position,
+                earliest,
+                latest,
+                info.controls.is_playback_position_enabled and earliest < latest,
+            )
         except Exception:
             return None
 
@@ -254,9 +278,12 @@ class MediaMonitor(QThread):
             if session is None or track_id != self.track_id:
                 return
             properties = await session.try_get_media_properties_async()
-            if (track_id != self.track_id or not properties
-                    or (properties.title or "Unknown Title", properties.artist or "") !=
-                       (self.current_title, self.current_artist)):
+            if (
+                track_id != self.track_id
+                or not properties
+                or (properties.title or "Unknown Title", properties.artist or "")
+                != (self.current_title, self.current_artist)
+            ):
                 return
             timeline = self.get_timeline(session)
             if timeline and timeline.seek_enabled:
@@ -271,7 +298,7 @@ class MediaMonitor(QThread):
         try:
             if self.current_session:
                 return self.current_session.get_playback_info()
-        except:
+        except Exception:
             pass
         return None
 
@@ -313,45 +340,116 @@ class MediaMonitor(QThread):
         track = (self.source_id, self.current_artist, self.current_title)
         if track != self.lyric_track:
             self.lyric_track = track
-            asyncio.create_task(self.fetch_lyrics(track))
+            duration_sec = 0.0
+            if self.published_timeline:
+                duration_sec = max(0.0, (self.published_timeline.end_ms - self.published_timeline.start_ms) / 1000.0)
+            asyncio.create_task(self.fetch_lyrics(track, duration_sec))
 
-    async def fetch_lyrics(self, track):
+    async def fetch_lyrics(self, track, duration_sec: float = 0.0):
         _, artist, title = track
-        if not artist or not title:
+        if not title:
             return
-            
+        clean_title = _clean_query_part(title)
+        clean_artist = _clean_query_part(artist.split(",")[0].strip()) if artist else ""
+
+        def pick_best(records):
+            if not isinstance(records, list):
+                return None, None
+            t_low = clean_title.lower()
+            a_low = clean_artist.lower()
+            scored = []
+            for rec in records:
+                if not isinstance(rec, dict):
+                    continue
+                lrc = rec.get("syncedLyrics") or ""
+                plain = rec.get("plainLyrics") or ""
+                if not lrc and not plain:
+                    continue
+                r_title = (rec.get("trackName") or "").lower()
+                r_artist = (rec.get("artistName") or "").lower()
+                score = (
+                    bool(lrc),
+                    t_low in r_title or r_title in t_low,
+                    bool(a_low) and (a_low in r_artist or r_artist in a_low),
+                    -abs(len(r_title) - len(t_low)),
+                )
+                scored.append((score, lrc, plain))
+            if not scored:
+                return None, None
+            _, lrc, plain = max(scored, key=lambda item: item[0])
+            return lrc, plain
+
         def do_fetch():
+            plain_fallback = None
             try:
-                url = "https://lrclib.net/api/get"
-                params = {"artist_name": artist, "track_name": title}
-                resp = requests.get(url, params=params, timeout=5)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    lrc = data.get("syncedLyrics")
-                    if lrc:
-                        return self.parse_lrc(lrc)
+                if artist:
+                    resp = requests.get(
+                        "https://lrclib.net/api/get",
+                        params={"artist_name": artist, "track_name": title},
+                        headers=LRCLIB_HEADERS,
+                        timeout=5,
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        if data.get("syncedLyrics"):
+                            return self.parse_lrc(data["syncedLyrics"])
+                        plain_fallback = data.get("plainLyrics") or plain_fallback
+
+                search_queries = []
+                if clean_artist:
+                    search_queries.append({"artist_name": clean_artist, "track_name": clean_title})
+                    search_queries.append({"q": f"{clean_artist} {clean_title}"})
+                search_queries.append({"q": clean_title})
+
+                for params in search_queries:
+                    resp = requests.get(
+                        "https://lrclib.net/api/search",
+                        params=params,
+                        headers=LRCLIB_HEADERS,
+                        timeout=6,
+                    )
+                    if resp.status_code == 200:
+                        lrc, plain = pick_best(resp.json())
+                        if lrc:
+                            return self.parse_lrc(lrc)
+                        if plain and not plain_fallback:
+                            plain_fallback = plain
+
+                if plain_fallback:
+                    return self.distribute_plain_lyrics(plain_fallback, duration_sec)
                 return []
             except Exception as e:
                 print(f"Lyric fetch error: {e}")
                 return []
 
-        lyrics = await asyncio.get_event_loop().run_in_executor(None, do_fetch)
+        loop = self.loop or asyncio.get_running_loop()
+        lyrics = await loop.run_in_executor(None, do_fetch)
         if lyrics and self.lyrics_enabled and self.lyric_track == track:
             self.lyrics = lyrics
+            self.last_lyric_sent = ""
             await self.check_lyric_sync()
+
+    def distribute_plain_lyrics(self, plain_text: str, duration_sec: float):
+        lines = [line.strip() for line in plain_text.splitlines() if line.strip()]
+        if not lines:
+            return []
+        total = duration_sec if duration_sec > 15 else max(len(lines) * 4.0, 60.0)
+        step = max(2.2, (total * 0.9) / len(lines))
+        return [(round(i * step, 2), line) for i, line in enumerate(lines)]
 
     def parse_lrc(self, lrc_text):
         lyrics = []
         for line in lrc_text.splitlines():
-                                                      
-            match = re.search(r'\[(\d+):(\d+(?:\.\d+)?)\](.*)', line)
-            if match:
-                m, s, text = match.groups()
+            matches = list(re.finditer(r"\[(\d+):(\d+(?:\.\d+)?)\]", line))
+            if not matches:
+                continue
+            text = line[matches[-1].end():].strip()
+            for match in matches:
+                m, s = match.groups()
                 timestamp = int(m) * 60 + float(s)
-                lyrics.append((timestamp, text.strip()))
+                lyrics.append((timestamp, text))
         return sorted(lyrics, key=lambda x: x[0])
 
-                     
     def toggle_play_pause(self):
         if self.current_session and self.loop:
             asyncio.run_coroutine_threadsafe(self._do_toggle(), self.loop)
