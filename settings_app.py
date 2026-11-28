@@ -5,10 +5,7 @@ from pathlib import Path
 
 import qtawesome as qta
 from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QTimer, Qt, pyqtProperty
-from PyQt6.QtGui import (
-    QBrush, QColor, QConicalGradient, QFont, QLinearGradient, QPainter,
-    QPainterPath, QPen, QRadialGradient, QTransform,
-)
+from PyQt6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PyQt6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QColorDialog, QComboBox,
     QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel,
@@ -18,7 +15,7 @@ from PyQt6.QtWidgets import (
 
 from app_icon import get_app_icon
 from preferences import PROFILE, PREFERENCES, is_autostart_enabled, read_json, save_preferences, set_autostart_enabled
-from theme_fx import paint_theme_signature
+from theme_fx import build_notch_path, paint_music_effect, paint_theme_signature
 from themes import THEME_PROFILES, THEMES, lyric_text_color, resolve_theme_name
 
 
@@ -171,20 +168,6 @@ class IslandPreview(QWidget):
         else:
             self.update()
 
-    def _notch_path(self, rect: QRectF, radius: float) -> QPainterPath:
-        scoop = min(radius * 1.25, 16.0)
-        path = QPainterPath()
-        path.moveTo(rect.left() - scoop, rect.top())
-        path.quadTo(rect.left(), rect.top(), rect.left(), rect.top() + scoop)
-        path.lineTo(rect.left(), rect.bottom() - radius)
-        path.quadTo(rect.left(), rect.bottom(), rect.left() + radius, rect.bottom())
-        path.lineTo(rect.right() - radius, rect.bottom())
-        path.quadTo(rect.right(), rect.bottom(), rect.right(), rect.bottom() - radius)
-        path.lineTo(rect.right(), rect.top() + scoop)
-        path.quadTo(rect.right(), rect.top(), rect.right() + scoop, rect.top())
-        path.closeSubpath()
-        return path
-
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -210,7 +193,7 @@ class IslandPreview(QWidget):
         body = QRectF((self.width() - width) / 2, 1 if notch else 21, width, height)
         radius = 18.0 if notch else 28.0
 
-        clip = self._notch_path(body, radius) if notch else QPainterPath()
+        clip = build_notch_path(body, radius, scoop_cap=16.0) if notch else QPainterPath()
         if not notch:
             clip.addRoundedRect(body, radius, radius)
 
@@ -235,43 +218,7 @@ class IslandPreview(QWidget):
         # Render the selected theme's bespoke signature animation!
         if self.effect != "Off":
             paint_theme_signature(painter, body, clip, self.theme_name, self._phase, self.accent)
-
-        painter.save()
-        painter.setClipPath(clip)
-        if self.effect == "Fluid Blobs":
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-            p = self._phase * 2 * math.pi
-            c1 = QColor(self.accent)
-            c1.setAlpha(68)
-            x1 = body.left() + body.width() * (0.25 + 0.18 * math.sin(p))
-            y1 = body.top() + body.height() * (0.5 + 0.25 * math.cos(p))
-            g1 = QRadialGradient(x1, y1, body.width() * 0.42)
-            g1.setColorAt(0, c1)
-            g1.setColorAt(1, Qt.GlobalColor.transparent)
-            painter.setBrush(g1)
-            painter.drawRect(body)
-        elif self.effect == "Glow Sweep":
-            glow = QColor(self.accent)
-            glow.setAlpha(74)
-            sweep = QLinearGradient(0, 0, body.width(), 0)
-            sweep.setSpread(QLinearGradient.Spread.RepeatSpread)
-            sweep.setColorAt(0.0, Qt.GlobalColor.transparent)
-            sweep.setColorAt(0.5, glow)
-            sweep.setColorAt(1.0, Qt.GlobalColor.transparent)
-            brush = QBrush(sweep)
-            tf = QTransform()
-            tf.translate(self._phase * body.width() * 2, 0)
-            brush.setTransform(tf)
-            painter.setBrush(brush)
-            painter.drawRect(body)
-        elif self.effect == "Neon Border":
-            conical = QConicalGradient(body.center(), self._phase * 360)
-            for idx, col in enumerate(("#F00", "#FF0", "#0F0", "#0FF", "#00F", "#F0F", "#F00")):
-                conical.setColorAt(idx / 6.0, QColor(col))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QBrush(conical), 2.2))
-            painter.drawPath(clip)
-        painter.restore()
+        paint_music_effect(painter, body, clip, self.effect, self._phase, self.accent)
 
         if glass and self.effect != "Neon Border":
             rim = QLinearGradient(body.topLeft(), body.bottomLeft())

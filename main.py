@@ -9,7 +9,7 @@ import math
 import qtawesome as qta
 from PyQt6.QtCore import Qt, QTimer, QRect, QRectF, QPropertyAnimation, QVariantAnimation, QEasingCurve, QPoint, QParallelAnimationGroup, QPointF, pyqtProperty
 from PyQt6.QtGui import (QCursor, QPainter, QColor, QFont, QBrush, QPaintEvent, 
-                         QLinearGradient, QRadialGradient, QConicalGradient, QPen, QPainterPath, QRegion, QPixmap, QTransform)
+                         QLinearGradient, QRadialGradient, QPen, QPainterPath, QRegion, QPixmap)
 import json
 import os
 import webbrowser
@@ -23,7 +23,7 @@ from media_icon import MediaIcon
 from media_seek import MediaSeekBar
 from visibility_hotkey import VisibilityHotkey
 from themes import THEMES, lyric_text_color, resolve_theme_name, theme_tokens
-from theme_fx import paint_theme_signature
+from theme_fx import build_notch_path, paint_music_effect, paint_theme_signature
 from workspace import Workspace
 from app_styles import get_stylesheet
 from perf_monitor import PerfMonitor
@@ -37,12 +37,6 @@ from PyQt6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout,
                              QLineEdit, QListWidget, QListWidgetItem,
                              QComboBox, QColorDialog, QMessageBox,
                              QSystemTrayIcon)
-
-               
-DWMWA_SYSTEMBACKDROP_TYPE = 38
-DWMWA_WINDOW_CORNER_PREFERENCE = 33
-DWMSBT_DISABLE = 1
-DWMWCP_ROUND = 2
 
 DEFAULT_TASKS = [
     {"name": "Project Sync", "category": "Work", "color": "#00A0FF", "time": "2:00 PM"},
@@ -745,28 +739,7 @@ class DynamicIsland(QWidget):
         self.update()
 
     def build_notch_path(self, rect):
-        radius = self.get_current_radius()
-        scoop = min(radius * 1.4, 25.0, max(0.0, rect.height() - radius))
-        path = QPainterPath()
-        path.moveTo(rect.left() - scoop, rect.top())
-        path.cubicTo(
-            rect.left() - scoop * 0.05, rect.top(),
-            rect.left(), rect.top() + scoop * 0.05,
-            rect.left(), rect.top() + scoop
-        )
-        path.lineTo(rect.left(), rect.bottom() - radius)
-        path.quadTo(rect.left(), rect.bottom(), rect.left() + radius, rect.bottom())
-        path.lineTo(rect.right() - radius, rect.bottom())
-        path.quadTo(rect.right(), rect.bottom(), rect.right(), rect.bottom() - radius)
-        path.lineTo(rect.right(), rect.top() + scoop)
-        path.cubicTo(
-            rect.right(), rect.top() + scoop * 0.05,
-            rect.right() + scoop * 0.05, rect.top(),
-            rect.right() + scoop, rect.top()
-        )
-        path.lineTo(rect.left() - scoop, rect.top())
-        path.closeSubpath()
-        return path
+        return build_notch_path(QRectF(rect), self.get_current_radius())
 
     def _draw_shape(self, painter, rect, radius):
         if self.island_style == "Notch Nook":
@@ -848,9 +821,13 @@ class DynamicIsland(QWidget):
                 QColor(self.accent_color),
             )
         if can_anim:
-            if self.animation_style == "Glow Sweep": self.paint_glow_sweep(painter, rect, radius)
-            elif self.animation_style == "Fluid Blobs": self.paint_fluid_blobs(painter, rect, radius)
-            elif self.animation_style == "Neon Border": self.paint_neon_border(painter, rect, radius)
+            effect_path = clip_path
+            if self.animation_style == "Neon Border":
+                pr = QRectF(rect).adjusted(1, 1, -1, -1)
+                effect_path = self.build_notch_path(pr) if is_notch else QPainterPath()
+                if not is_notch:
+                    effect_path.addRoundedRect(pr, radius, radius)
+            paint_music_effect(painter, QRectF(rect), effect_path, self.animation_style, self.gradient_phase, self.album_accent_color)
         # Soft dark readability scrim behind text & compact lyrics on bright animated themes
         if can_anim or self.current_state == "Notify":
             scrim = QLinearGradient(rect.left(), rect.center().y(), rect.right(), rect.center().y())
@@ -923,36 +900,6 @@ class DynamicIsland(QWidget):
             painter.drawEllipse(QPointF(0, 0), W / 2, W / 2)
             painter.restore()
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-
-    def paint_glow_sweep(self, painter, rect, radius):
-        glow = QColor(self.album_accent_color); glow.setAlpha(78)
-        gradient = QLinearGradient(0, 0, rect.width(), 0); gradient.setSpread(QLinearGradient.Spread.RepeatSpread)
-        gradient.setColorAt(0.0, Qt.GlobalColor.transparent); gradient.setColorAt(0.5, glow); gradient.setColorAt(1.0, Qt.GlobalColor.transparent)
-        brush = QBrush(gradient); transform = QTransform(); transform.translate(self.gradient_phase * rect.width() * 2, 0); brush.setTransform(transform)
-        painter.setBrush(brush); self._draw_shape(painter, rect, radius)
-
-    def paint_fluid_blobs(self, painter, rect, radius):
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        glow_color = QColor(self.album_accent_color); glow_color.setAlpha(72); p = self.gradient_phase * 2 * math.pi
-        x1, y1 = rect.width() * (0.2 + 0.15 * math.sin(p)), rect.height() * (0.5 + 0.25 * math.cos(p))
-        g1 = QRadialGradient(x1, y1, rect.width() * 0.45); g1.setColorAt(0, glow_color); g1.setColorAt(1, Qt.GlobalColor.transparent)
-        painter.setBrush(g1); self._draw_shape(painter, rect, radius)
-        x2, y2 = rect.width() * (0.8 + 0.15 * math.cos(p * 0.7)), rect.height() * (0.5 + 0.25 * math.sin(p * 1.2))
-        g2 = QRadialGradient(x2, y2, rect.width() * 0.35); g2.setColorAt(0, QColor(glow_color).lighter(125)); g2.setColorAt(1, Qt.GlobalColor.transparent)
-        painter.setBrush(g2); self._draw_shape(painter, rect, radius)
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-
-    def paint_neon_border(self, painter, rect, radius):
-        conical = QConicalGradient(QPointF(rect.center()), self.gradient_phase * 360)
-        for i, c in enumerate(["#F00", "#FF0", "#0F0", "#0FF", "#00F", "#F0F", "#F00"]):
-            conical.setColorAt(i / 6.0, QColor(c))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QBrush(conical), 2.2))
-        pr = rect.adjusted(1, 1, -1, -1)
-        if self.island_style == "Notch Nook":
-            painter.drawPath(self.build_notch_path(pr))
-        else:
-            painter.drawRoundedRect(pr, radius, radius)
 
     def update_animation(self):
         self.gradient_phase = (self.gradient_phase + 0.0055) % 1.0
@@ -1228,9 +1175,6 @@ class DynamicIsland(QWidget):
         self.last_power_plugged = is_plugged
         if self.current_state == "Idle" and not self.is_charging:
             self._update_battery_badge()
-
-    def trigger_charging_anim(self):
-        self.trigger_power_anim("plug")
 
     def trigger_power_anim(self, kind: str = "plug"):
         self.power_event_kind = "unplug" if kind == "unplug" else "plug"

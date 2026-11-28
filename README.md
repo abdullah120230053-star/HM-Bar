@@ -12,7 +12,7 @@
 
 <br/>
 
-![HM-Bar hero animated tour showcasing the floating pill, on-scroll widgets, music controls, shortcuts, and Notch Nook style](docs/assets/hm-bar-hero-tour.gif)
+![HM-Bar hero animated tour showcasing Formula 1, Anime, Cyberpunk, and Galaxy animated themes with frosted lyrics](docs/assets/hm-bar-hero-tour.gif)
 
 </div>
 
@@ -23,37 +23,25 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <b>Live Media, Seek Bar & App Grid</b><br/><br/>
-      <img src="docs/assets/hm-bar-in-action.gif" alt="Animated HM-Bar tour showing song controls, seek bar, and app grid" />
+      <b>Battery %, Plug/Unplug Surge & Frosted Lyrics</b><br/><br/>
+      <img src="docs/assets/hm-bar-in-action.gif" alt="Animated HM-Bar tour showing live battery percentage pill, power plug/unplug animations, and frosted synced lyrics" />
     </td>
     <td width="50%" align="center">
-      <b>Themes, Liquid Glass & Notch Nook</b><br/><br/>
-      <img src="docs/assets/hm-bar-settings.gif" alt="Animated appearance tour cycling through Obsidian, Aurora Notch Nook, and Orchid Liquid Glass" />
+      <b>13 Signature Themes & Live Settings Studio</b><br/><br/>
+      <img src="docs/assets/hm-bar-settings.gif" alt="Animated appearance tour cycling through Obsidian, Formula 1, Cyberpunk, Matrix, Synthwave, Galaxy, and Anime" />
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <b>Instant Alerts, Panels & Orbiting Controls</b><br/><br/>
-      <img src="docs/assets/hm-bar-features-reel.gif" alt="Animated feature reel showing instant notifications, Caps/Num lock, weather, calendar, and orbiting controls" />
+      <b>Scrollable Panels, 4×4 Launcher & Workspace</b><br/><br/>
+      <img src="docs/assets/hm-bar-features-reel.gif" alt="Animated feature reel showing performance, weather, calendar, month progress, searchable 4x4 launcher, and sidebar workspace" />
     </td>
     <td width="50%" align="center">
-      <b>Modern Sidebar Workspace, Settings & Setup</b><br/><br/>
-      <img src="docs/assets/hm-bar-modern-suite.gif" alt="Animated tour of the searchable 4x4 App Launcher, Sidebar Workspace, Settings, and Setup Wizard" />
+      <b>Setup Wizard, Fitted Brand Identity & Themes</b><br/><br/>
+      <img src="docs/assets/hm-bar-modern-suite.gif" alt="Animated tour of the native Windows Setup Wizard alongside Formula 1 and Anime HM-Bar Settings" />
     </td>
   </tr>
 </table>
-
-<details>
-<summary><b>Browse Individual Showcase Slides (from <code>src/</code>)</b></summary>
-<br/>
-
-| Floating Island & Styles | On-Scroll Widgets & Controls |
-| :---: | :---: |
-| ![Dynamic Island for Windows](src/Dynamic%20Island1.jpg) | ![On-Scroll Widgets](src/Dynamic%20Island3.jpg) |
-| ![Music Controls and Lyrics](src/Dynamic%20Island4.jpg) | ![Basic Controls](src/Dynamic%20Island5.jpg) |
-| ![Notch Nook Style](src/Notch_Nook.jpg) | ![Feature Highlights](src/Dynamic%20Island%203.jpg) |
-
-</details>
 
 ---
 
@@ -91,7 +79,7 @@
 | Area | Highlights |
 | --- | --- |
 | **Music & Synced Lyrics** | Shows current track, artwork, play/pause/skip, and an interactive seek bar. Prioritizes **Spotify** when selected, animates cover art (`1–8s` intro), and syncs `.lrc` lyrics inside the island. |
-| **Appearance & Motion** | Choose **Obsidian**, **Aurora**, **Midnight**, **Ember**, or **Orchid** (or any custom accent), switch between **Default**, **Liquid Glass**, and **Notch Nook**, and pick **Fluid Blobs**, **Glow Sweep**, **Neon Border**, or **Off** media effects. |
+| **Appearance & Motion** | Choose from **13 animated themes** (`Obsidian`, `Formula 1`, `Cyberpunk`, `Aurora`, `Solar Flare`, `Midnight`, `Matrix`, `Ocean Wave`, `Synthwave`, `Sakura`, `Thunder`, `Galaxy`, `Anime`) or any custom accent, switch between **Default**, **Liquid Glass**, and **Notch Nook**, toggle **Show Charging %** with distinct plug/unplug animations, and layer **Theme Signature**, **Fluid Blobs**, **Glow Sweep**, **Neon Border**, or **Off**. |
 | **Sidebar Workspace** | Clean left-rail desktop companion housing **Focus Timer** (synced to the collapsed island), auto-saving **Notes**, drag-and-drop **File Shelf**, **AirPad**, **Desktop Tools**, **Clipboard**, **Notifications**, and **Sabri**. |
 | **Desktop Tools** | Screen **Color Picker**, local **Windows OCR** text snip, unscaled window **Snap Left / Right**, **Meeting Timer**, battery & camera/mic privacy indicators, **Git status**, **npm build**, and **Docker** container status. |
 | **Windows Notifications** | Displays live Windows toast alerts (including Gmail & WhatsApp Web detection) with optional message preview masking and an in-memory 20-item history. |
@@ -121,12 +109,12 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .\.venv\Scripts\python.exe main.py
 ```
 
-To build `HM-Bar.exe`, `HM-Bar-Settings.exe`, `HM-Bar-Uninstall.exe`, and `HM-Bar-Setup.exe` into `dist/`:
+To build `HM-Bar.exe`, `HM-Bar-Settings.exe`, `HM-Bar-Uninstall.exe`, and `HM-Bar-Setup.exe` (outputting into `setup\` and `dist\`):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build_exe.ps1
+powershell -ExecutionPolicy Bypass -File .\setup\build_exe.ps1
 ```
 
-Local settings, notes, stashed images, and preferences live under `%LOCALAPPDATA%\DynamicIslandPro`. See [PRO.md](PRO.md) for the complete user guide.
+Local settings, notes, stashed images, and preferences live under `%LOCALAPPDATA%\DynamicIslandPro`.
 
 ---

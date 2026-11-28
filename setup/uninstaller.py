@@ -3,27 +3,19 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 import winreg
 from pathlib import Path
 
-from preferences import UNINSTALL_KEY, set_autostart_enabled
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if not getattr(sys, "frozen", False) and str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from preferences import UNINSTALL_KEY, set_autostart_enabled, stop_hm_bar_processes
 
 MB_YESNO = 0x04
 MB_ICONQUESTION = 0x20
 MB_ICONINFORMATION = 0x40
 IDYES = 6
-
-
-def stop_running_apps():
-    for exe in ("HM-Bar.exe", "HM-Bar-Settings.exe"):
-        subprocess.run(
-            ["taskkill", "/F", "/IM", exe],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-    time.sleep(0.35)
 
 
 def remove_shortcuts():
@@ -74,7 +66,7 @@ def main():
             return
 
     install_dir = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
-    stop_running_apps()
+    stop_hm_bar_processes()
     remove_shortcuts()
     remove_registry_entries()
 

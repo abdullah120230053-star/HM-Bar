@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import time
 import winreg
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -49,3 +51,15 @@ def set_autostart_enabled(enabled: bool, command: str = ""):
                 winreg.DeleteValue(key, AUTOSTART_NAME)
             except FileNotFoundError:
                 pass
+
+
+def stop_hm_bar_processes():
+    """Terminate running HM-Bar executables cleanly before install or uninstall."""
+    for exe in ("HM-Bar.exe", "HM-Bar-Settings.exe"):
+        subprocess.run(
+            ["taskkill", "/F", "/IM", exe],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    time.sleep(0.35)

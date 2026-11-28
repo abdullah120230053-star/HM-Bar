@@ -1,9 +1,95 @@
 import math
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PyQt6.QtGui import (
+    QBrush, QColor, QConicalGradient, QLinearGradient, QPainter,
+    QPainterPath, QPen, QRadialGradient, QTransform,
+)
 
 from themes import resolve_theme_name
+
+
+def build_notch_path(rect: QRectF, radius: float, scoop_cap: float = 25.0) -> QPainterPath:
+    """Build the edge-attached Notch Nook silhouette path for any rectangle."""
+    scoop = min(radius * 1.4, scoop_cap, max(0.0, rect.height() - radius))
+    path = QPainterPath()
+    path.moveTo(rect.left() - scoop, rect.top())
+    path.cubicTo(
+        rect.left() - scoop * 0.05, rect.top(),
+        rect.left(), rect.top() + scoop * 0.05,
+        rect.left(), rect.top() + scoop,
+    )
+    path.lineTo(rect.left(), rect.bottom() - radius)
+    path.quadTo(rect.left(), rect.bottom(), rect.left() + radius, rect.bottom())
+    path.lineTo(rect.right() - radius, rect.bottom())
+    path.quadTo(rect.right(), rect.bottom(), rect.right(), rect.bottom() - radius)
+    path.lineTo(rect.right(), rect.top() + scoop)
+    path.cubicTo(
+        rect.right(), rect.top() + scoop * 0.05,
+        rect.right() + scoop * 0.05, rect.top(),
+        rect.right() + scoop, rect.top(),
+    )
+    path.lineTo(rect.left() - scoop, rect.top())
+    path.closeSubpath()
+    return path
+
+
+def paint_music_effect(
+    painter: QPainter,
+    rect: QRectF,
+    clip_path: QPainterPath,
+    effect_name: str,
+    phase: float,
+    accent: QColor,
+):
+    """Render shared Glow Sweep, Fluid Blobs, or Neon Border music layers inside clip_path."""
+    if effect_name not in ("Glow Sweep", "Fluid Blobs", "Neon Border"):
+        return
+    painter.save()
+    painter.setClipPath(clip_path)
+    if effect_name == "Glow Sweep":
+        glow = QColor(accent)
+        glow.setAlpha(76)
+        gradient = QLinearGradient(0, 0, rect.width(), 0)
+        gradient.setSpread(QLinearGradient.Spread.RepeatSpread)
+        gradient.setColorAt(0.0, Qt.GlobalColor.transparent)
+        gradient.setColorAt(0.5, glow)
+        gradient.setColorAt(1.0, Qt.GlobalColor.transparent)
+        brush = QBrush(gradient)
+        transform = QTransform()
+        transform.translate(phase * rect.width() * 2, 0)
+        brush.setTransform(transform)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(brush)
+        painter.drawPath(clip_path)
+    elif effect_name == "Fluid Blobs":
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+        p = phase * 2.0 * math.pi
+        glow_color = QColor(accent)
+        glow_color.setAlpha(70)
+        x1 = rect.left() + rect.width() * (0.22 + 0.16 * math.sin(p))
+        y1 = rect.top() + rect.height() * (0.5 + 0.25 * math.cos(p))
+        g1 = QRadialGradient(x1, y1, rect.width() * 0.44)
+        g1.setColorAt(0, glow_color)
+        g1.setColorAt(1, Qt.GlobalColor.transparent)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(g1)
+        painter.drawPath(clip_path)
+        x2 = rect.left() + rect.width() * (0.78 + 0.15 * math.cos(p * 0.7))
+        y2 = rect.top() + rect.height() * (0.5 + 0.25 * math.sin(p * 1.2))
+        g2 = QRadialGradient(x2, y2, rect.width() * 0.35)
+        g2.setColorAt(0, QColor(glow_color).lighter(125))
+        g2.setColorAt(1, Qt.GlobalColor.transparent)
+        painter.setBrush(g2)
+        painter.drawPath(clip_path)
+    elif effect_name == "Neon Border":
+        conical = QConicalGradient(QPointF(rect.center()), phase * 360)
+        for i, c in enumerate(("#F00", "#FF0", "#0F0", "#0FF", "#00F", "#F0F", "#F00")):
+            conical.setColorAt(i / 6.0, QColor(c))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QBrush(conical), 2.2))
+        painter.drawPath(clip_path)
+    painter.restore()
 
 
 def paint_theme_signature(

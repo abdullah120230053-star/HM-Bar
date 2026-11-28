@@ -2,9 +2,12 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 import winreg
 from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if not getattr(sys, "frozen", False) and str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 from PyQt6.QtCore import QThread, pyqtSignal
 from PyQt6.QtGui import QFont
@@ -15,7 +18,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app_icon import get_app_icon, resource_path
-from preferences import UNINSTALL_KEY, set_autostart_enabled
+from preferences import UNINSTALL_KEY, set_autostart_enabled, stop_hm_bar_processes
 
 APP_NAME = "HM-Bar"
 APP_VERSION = "1.1.0"
@@ -62,19 +65,12 @@ class InstallWorker(QThread):
     def run(self):
         try:
             self.progress.emit(10, "Closing any running HM-Bar instances…")
-            for exe in ("HM-Bar.exe", "HM-Bar-Settings.exe"):
-                subprocess.run(
-                    ["taskkill", "/F", "/IM", exe],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=subprocess.CREATE_NO_WINDOW,
-                )
-            time.sleep(0.35)
+            stop_hm_bar_processes()
 
             self.install_dir.mkdir(parents=True, exist_ok=True)
             payload_dir = resource_path("payload")
             if not payload_dir.is_dir():
-                payload_dir = Path(__file__).resolve().parent / "dist"
+                payload_dir = Path(__file__).resolve().parent.parent / "dist"
 
             files = [
                 (payload_dir / "HM-Bar.exe", self.install_dir / "HM-Bar.exe", 35, "Installing HM-Bar.exe…"),
