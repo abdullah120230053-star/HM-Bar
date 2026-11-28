@@ -417,6 +417,16 @@ class MediaMonitor(QThread):
 
                 if plain_fallback:
                     return self.distribute_plain_lyrics(plain_fallback, duration_sec)
+                if clean_artist and clean_title:
+                    ovh = requests.get(
+                        f"https://api.lyrics.ovh/v1/{clean_artist}/{clean_title}",
+                        headers=LRCLIB_HEADERS,
+                        timeout=4,
+                    )
+                    if ovh.status_code == 200:
+                        raw_plain = (ovh.json() or {}).get("lyrics") or ""
+                        if raw_plain:
+                            return self.distribute_plain_lyrics(raw_plain, duration_sec)
                 return []
             except Exception as e:
                 print(f"Lyric fetch error: {e}")

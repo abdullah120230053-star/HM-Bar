@@ -9,11 +9,11 @@ THEME_PROFILES = {
         "tagline": "Stealth glass specular sweep",
     },
     "Formula 1": {
-        "surface": "#140b0e",
+        "surface": "#11090c",
         "accent": "#e10600",
         "secondary": "#ffd166",
         "icon": "mdi.flag-checkered",
-        "tagline": "DRS speed streaks & pit telemetry",
+        "tagline": "Apex kerbs, gantry lights & DRS telemetry",
     },
     "Cyberpunk": {
         "surface": "#0d0a1a",
@@ -85,6 +85,13 @@ THEME_PROFILES = {
         "icon": "mdi.creation",
         "tagline": "Orbital rings & cosmic stardust",
     },
+    "Anime": {
+        "surface": "#0c0b1d",
+        "accent": "#ff4d6d",
+        "secondary": "#38bdf8",
+        "icon": "mdi.star-four-points",
+        "tagline": "Twilight comet arc, speed lines & kira-kira stars",
+    },
 }
 
 THEMES = {
@@ -121,6 +128,18 @@ def mix_hex(base_hex: str, overlay_hex: str, weight: float) -> str:
     g = round(base.green() * (1 - t) + over.green() * t)
     b = round(base.blue() * (1 - t) + over.blue() * t)
     return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def lyric_text_color(accent_hex: str) -> QColor:
+    """Return a high-contrast luminous tint from accent_hex so lyrics stay readable on any dark theme."""
+    c = QColor(accent_hex)
+    if not c.isValid():
+        return QColor("#dbeafe")
+    # Blend toward crisp alabaster so even deep reds/blues keep high contrast (>7:1)
+    bright = QColor(mix_hex(c.name(), "#f8fafc", 0.68))
+    if bright.lightness() < 205:
+        bright = QColor(mix_hex(bright.name(), "#ffffff", 0.45))
+    return bright
 
 
 def theme_tokens(surface_hex: str, accent_hex: str) -> dict:

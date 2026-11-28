@@ -21,71 +21,128 @@ def paint_theme_signature(
     p = phase * 2.0 * math.pi
 
     if name == "Formula 1":
+        # Subtle diagonal carbon-fiber micro-weave shimmer
+        painter.setPen(QPen(QColor(255, 255, 255, 11), 1.0))
+        step = 11.0
+        shift = (phase * 32.0) % step
+        x = rect.left() - rect.height() + shift
+        while x < rect.right() + rect.height():
+            painter.drawLine(QPointF(x, rect.bottom()), QPointF(x + rect.height() * 0.65, rect.top()))
+            x += step
+
+        # Racing crimson pit-wall halo tracking smoothly along outer flanks
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        glow_x = rect.left() + ((phase * 1.4) % 1.0) * rect.width()
-        track_glow = QRadialGradient(QPointF(glow_x, rect.center().y()), rect.width() * 0.45)
-        track_glow.setColorAt(0.0, QColor(225, 6, 0, 75))
+        glow_x = rect.left() + rect.width() * (0.5 + 0.36 * math.sin(p))
+        track_glow = QRadialGradient(QPointF(glow_x, rect.center().y()), rect.width() * 0.46)
+        track_glow.setColorAt(0.0, QColor(225, 6, 0, 74))
+        track_glow.setColorAt(0.6, QColor(255, 209, 102, 20))
         track_glow.setColorAt(1.0, Qt.GlobalColor.transparent)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(track_glow)
         painter.drawRect(rect)
 
-        streaks = (
-            (0.24, 0.34, 1.8, 0.00, QColor(255, 45, 45, 190)),
-            (0.52, 0.44, 2.5, 0.37, QColor(255, 255, 255, 145)),
-            (0.76, 0.28, 1.5, 0.68, QColor(255, 209, 102, 140)),
+        # Scrolling slanted F1 apex rumble kerbs (red & off-white) hugging bottom rail
+        kerb_w = 18.0
+        kerb_shift = (phase * 240.0) % (kerb_w * 2.0)
+        kx = rect.left() - kerb_w * 2.0 + kerb_shift
+        idx = 0
+        kerb_y0 = rect.bottom() - 3.6
+        kerb_y1 = rect.bottom()
+        while kx < rect.right() + kerb_w * 2.0:
+            col = QColor(225, 6, 0, 175) if idx % 2 == 0 else QColor(248, 250, 252, 130)
+            poly = QPainterPath()
+            poly.moveTo(kx + 4.0, kerb_y0)
+            poly.lineTo(kx + kerb_w + 4.0, kerb_y0)
+            poly.lineTo(kx + kerb_w, kerb_y1)
+            poly.lineTo(kx, kerb_y1)
+            poly.closeSubpath()
+            painter.setBrush(col)
+            painter.drawPath(poly)
+            kx += kerb_w
+            idx += 1
+
+        # Compact 5-pod F1 Starting Gantry Lights along top-center-right rail
+        pod_spacing = 9.0
+        pod_x0 = rect.center().x() - 2.0 * pod_spacing
+        pod_y = rect.top() + 6.5
+        cycle = (phase * 1.35) % 1.0
+        lit_count = int(cycle / 0.13) if cycle < 0.65 else (5 if cycle < 0.74 else 0)
+        for pod in range(5):
+            px = pod_x0 + pod * pod_spacing
+            is_lit = pod < lit_count
+            if is_lit:
+                halo = QRadialGradient(QPointF(px, pod_y), 5.5)
+                halo.setColorAt(0.0, QColor(255, 68, 58, 195))
+                halo.setColorAt(1.0, Qt.GlobalColor.transparent)
+                painter.setBrush(halo)
+                painter.drawEllipse(QPointF(px, pod_y), 5.5, 5.5)
+                painter.setBrush(QColor(255, 92, 82, 235))
+            else:
+                painter.setBrush(QColor(255, 255, 255, 26))
+            painter.drawEllipse(QPointF(px, pod_y), 2.1, 2.1)
+
+        # Curved aerodynamic DRS airflow ribbons framing top & lower flow channels
+        aero_streams = (
+            (0.16, 0.42, 2.2, 0.00, 3.0, QColor(255, 55, 45, 200)),
+            (0.84, 0.36, 2.8, 0.48, -2.6, QColor(255, 209, 102, 175)),
         )
-        for y_frac, w_frac, speed, offset, col in streaks:
-            t = (phase * speed + offset) % 1.3 - 0.3
+        for y_frac, w_frac, speed, offset, curve_amp, col in aero_streams:
+            t = (phase * speed + offset) % 1.35 - 0.35
             sw = rect.width() * w_frac
             sx = rect.left() + t * rect.width()
             sy = rect.top() + rect.height() * y_frac
+            ribbon = QPainterPath()
+            ribbon.moveTo(sx, sy)
+            ribbon.quadTo(sx + sw * 0.5, sy + curve_amp * math.sin(p + offset), sx + sw, sy)
             grad = QLinearGradient(sx, sy, sx + sw, sy)
             grad.setColorAt(0.0, Qt.GlobalColor.transparent)
-            grad.setColorAt(0.72, col)
-            grad.setColorAt(1.0, QColor(255, 255, 255, 210))
+            grad.setColorAt(0.75, col)
+            grad.setColorAt(1.0, QColor(255, 255, 255, 235))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QBrush(grad), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.drawLine(QPointF(sx, sy), QPointF(sx + sw, sy))
-
-        pulse_x = rect.left() + ((phase * 1.2) % 1.0) * rect.width()
-        tele = QLinearGradient(pulse_x - 45, rect.bottom(), pulse_x + 45, rect.bottom())
-        tele.setColorAt(0.0, Qt.GlobalColor.transparent)
-        tele.setColorAt(0.5, QColor(225, 6, 0, 210))
-        tele.setColorAt(1.0, Qt.GlobalColor.transparent)
-        painter.setPen(QPen(QBrush(tele), 2.4))
-        painter.drawLine(QPointF(rect.left(), rect.bottom() - 1.5), QPointF(rect.right(), rect.bottom() - 1.5))
+            painter.drawPath(ribbon)
 
     elif name == "Cyberpunk":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
         cx1 = rect.left() + rect.width() * (0.5 + 0.38 * math.sin(p))
         cx2 = rect.left() + rect.width() * (0.5 - 0.38 * math.sin(p))
-        for cx, col in ((cx1, QColor(0, 245, 212, 85)), (cx2, QColor(255, 42, 133, 85))):
-            bloom = QRadialGradient(QPointF(cx, rect.center().y()), rect.width() * 0.42)
+        for cx, col in ((cx1, QColor(0, 245, 212, 82)), (cx2, QColor(255, 42, 133, 82))):
+            bloom = QRadialGradient(QPointF(cx, rect.center().y()), rect.width() * 0.44)
             bloom.setColorAt(0.0, col)
             bloom.setColorAt(1.0, Qt.GlobalColor.transparent)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(bloom)
             painter.drawRect(rect)
 
-        scan_x = rect.left() + ((phase * 1.15) % 1.0) * rect.width()
-        beam = QLinearGradient(scan_x - 24, rect.top(), scan_x + 4, rect.top())
-        beam.setColorAt(0.0, Qt.GlobalColor.transparent)
-        beam.setColorAt(0.85, QColor(0, 245, 212, 150))
-        beam.setColorAt(1.0, QColor(255, 42, 133, 180))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(beam)
-        painter.drawRect(QRectF(scan_x - 24, rect.top(), 28, rect.height()))
+        # Crisp twin counter-sweeping laser scanners + glowing circuit edge ticks
+        scan1 = rect.left() + ((phase * 1.25) % 1.0) * rect.width()
+        scan2 = rect.right() - ((phase * 0.9 + 0.3) % 1.0) * rect.width()
+        for sx, c_mid, c_edge in (
+            (scan1, QColor(0, 245, 212, 165), QColor(255, 42, 133, 190)),
+            (scan2, QColor(255, 42, 133, 120), QColor(0, 245, 212, 145)),
+        ):
+            beam = QLinearGradient(sx - 22, rect.top(), sx + 4, rect.top())
+            beam.setColorAt(0.0, Qt.GlobalColor.transparent)
+            beam.setColorAt(0.82, c_mid)
+            beam.setColorAt(1.0, c_edge)
+            painter.setBrush(beam)
+            painter.drawRect(QRectF(sx - 22, rect.top(), 26, rect.height()))
+
+        tick_x = rect.left() + ((phase * 180.0) % 24.0)
+        painter.setPen(QPen(QColor(0, 245, 212, 120), 1.4))
+        while tick_x < rect.right():
+            painter.drawLine(QPointF(tick_x, rect.bottom() - 2), QPointF(tick_x + 8, rect.bottom() - 2))
+            tick_x += 24.0
 
     elif name == "Aurora":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        ribbons = (
-            (0.28, 0.22, 1.0, 0.0, QColor(45, 212, 191, 95)),
+        for base_x, amp_x, spd, off, col in (
+            (0.28, 0.24, 1.0, 0.0, QColor(45, 212, 191, 90)),
             (0.55, 0.26, 0.8, 1.8, QColor(56, 189, 248, 82)),
-            (0.78, 0.20, 1.2, 3.4, QColor(129, 140, 248, 70)),
-        )
-        for base_x, amp_x, spd, off, col in ribbons:
+            (0.76, 0.22, 1.2, 3.4, QColor(129, 140, 248, 72)),
+        ):
             x = rect.left() + rect.width() * (base_x + amp_x * math.sin(p * spd + off))
-            y = rect.top() + rect.height() * (0.38 + 0.18 * math.cos(p * 0.7 + off))
+            y = rect.top() + rect.height() * (0.34 + 0.16 * math.cos(p * 0.7 + off))
             curtain = QRadialGradient(QPointF(x, y), rect.width() * 0.46)
             curtain.setColorAt(0.0, col)
             curtain.setColorAt(1.0, Qt.GlobalColor.transparent)
@@ -93,24 +150,41 @@ def paint_theme_signature(
             painter.setBrush(curtain)
             painter.drawRect(rect)
 
+        # Flowing upper polar curtain ribbon
+        ribbon = QPainterPath()
+        steps = 28
+        ribbon.moveTo(rect.left(), rect.top())
+        for s_idx in range(steps + 1):
+            t = s_idx / steps
+            wx = rect.left() + t * rect.width()
+            wy = rect.top() + rect.height() * (0.26 + 0.08 * math.sin(t * math.pi * 2.4 + p))
+            ribbon.lineTo(wx, wy)
+        ribbon.lineTo(rect.right(), rect.top())
+        ribbon.closeSubpath()
+        r_grad = QLinearGradient(rect.topLeft(), QPointF(rect.left(), rect.top() + rect.height() * 0.45))
+        r_grad.setColorAt(0.0, QColor(45, 212, 191, 88))
+        r_grad.setColorAt(1.0, Qt.GlobalColor.transparent)
+        painter.setBrush(r_grad)
+        painter.drawPath(ribbon)
+
     elif name == "Solar Flare":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        corona_x = rect.left() + rect.width() * (0.5 + 0.28 * math.sin(p * 0.9))
-        corona = QRadialGradient(QPointF(corona_x, rect.bottom()), rect.width() * 0.55)
-        corona.setColorAt(0.0, QColor(255, 123, 0, 105))
-        corona.setColorAt(0.5, QColor(255, 46, 99, 48))
+        corona_x = rect.left() + rect.width() * (0.5 + 0.30 * math.sin(p * 0.9))
+        corona = QRadialGradient(QPointF(corona_x, rect.bottom()), rect.width() * 0.56)
+        corona.setColorAt(0.0, QColor(255, 123, 0, 108))
+        corona.setColorAt(0.55, QColor(255, 46, 99, 52))
         corona.setColorAt(1.0, Qt.GlobalColor.transparent)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(corona)
         painter.drawRect(rect)
 
-        for i in range(7):
-            life = (phase * 1.6 + i * 0.143) % 1.0
-            ex = rect.left() + rect.width() * (0.12 + 0.76 * ((i * 0.37 + 0.15) % 1.0)) + 8 * math.sin(p * 2 + i)
+        for i in range(9):
+            life = (phase * 1.5 + i * 0.111) % 1.0
+            ex = rect.left() + rect.width() * (0.08 + 0.84 * ((i * 0.37 + 0.12) % 1.0)) + 8 * math.sin(p * 2 + i)
             ey = rect.bottom() - life * rect.height()
-            alpha = int(210 * math.sin(life * math.pi))
-            r = 1.6 + (i % 2) * 0.8
-            painter.setBrush(QColor(255, 196, 86, alpha))
+            alpha = int(215 * math.sin(life * math.pi))
+            r = 1.4 + (i % 3) * 0.6
+            painter.setBrush(QColor(255, 206, 108, alpha))
             painter.drawEllipse(QPointF(ex, ey), r, r)
 
     elif name == "Midnight":
@@ -119,110 +193,139 @@ def paint_theme_signature(
             QPointF(rect.left() + rect.width() * (0.5 + 0.25 * math.cos(p * 0.6)), rect.center().y()),
             rect.width() * 0.52,
         )
-        nebula.setColorAt(0.0, QColor(96, 165, 250, 72))
-        nebula.setColorAt(0.55, QColor(167, 139, 250, 38))
+        nebula.setColorAt(0.0, QColor(96, 165, 250, 74))
+        nebula.setColorAt(0.55, QColor(167, 139, 250, 40))
         nebula.setColorAt(1.0, Qt.GlobalColor.transparent)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(nebula)
         painter.drawRect(rect)
 
-        for i in range(10):
-            sx = rect.left() + ((rect.width() * (0.08 + 0.092 * i) + phase * 36) % rect.width())
-            sy = rect.top() + rect.height() * (0.2 + ((i * 0.29) % 0.62))
-            twinkle = 0.25 + 0.75 * abs(math.sin(p * 1.4 + i * 1.1))
-            alpha = int(210 * twinkle)
-            rad = 1.1 + (i % 2) * 0.6
-            painter.setBrush(QColor(219, 234, 254, alpha))
+        for i in range(12):
+            sx = rect.left() + ((rect.width() * (0.06 + 0.085 * i) + phase * 38) % rect.width())
+            sy = rect.top() + rect.height() * (0.16 + ((i * 0.29) % 0.68))
+            twinkle = 0.28 + 0.72 * abs(math.sin(p * 1.5 + i * 1.1))
+            rad = 1.0 + (i % 2) * 0.65
+            painter.setBrush(QColor(219, 234, 254, int(215 * twinkle)))
             painter.drawEllipse(QPointF(sx, sy), rad, rad)
+
+        # Gentle shooting star along upper edge every cycle
+        shoot = (phase * 1.2) % 1.0
+        if shoot < 0.30:
+            prog = shoot / 0.30
+            mx = rect.left() + rect.width() * (0.18 + 0.58 * prog)
+            my = rect.top() + 6.0 + 12.0 * prog
+            fade = math.sin(prog * math.pi)
+            mgrad = QLinearGradient(mx - 28, my - 7, mx, my)
+            mgrad.setColorAt(0.0, Qt.GlobalColor.transparent)
+            mgrad.setColorAt(1.0, QColor(219, 234, 254, int(210 * fade)))
+            painter.setPen(QPen(QBrush(mgrad), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawLine(QPointF(mx - 28, my - 7), QPointF(mx, my))
 
     elif name == "Matrix":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
         ambient = QLinearGradient(rect.topLeft(), rect.bottomLeft())
         ambient.setColorAt(0.0, QColor(0, 230, 118, 12))
-        ambient.setColorAt(1.0, QColor(0, 230, 118, 46))
+        ambient.setColorAt(1.0, QColor(0, 230, 118, 42))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(ambient)
         painter.drawRect(rect)
 
-        cols = 14
+        cols = 16
         for i in range(cols):
             cx = rect.left() + rect.width() * ((i + 0.5) / cols)
-            speed = 1.4 + (i % 3) * 0.55
-            drop = ((phase * speed + i * 0.23) % 1.45) - 0.35
+            speed = 1.35 + (i % 3) * 0.52
+            drop = ((phase * speed + i * 0.21) % 1.45) - 0.35
             head_y = rect.top() + drop * rect.height()
-            tail_len = rect.height() * (0.45 + (i % 2) * 0.22)
+            tail_len = rect.height() * (0.46 + (i % 2) * 0.20)
             stream = QLinearGradient(cx, head_y - tail_len, cx, head_y)
             stream.setColorAt(0.0, Qt.GlobalColor.transparent)
-            stream.setColorAt(0.75, QColor(0, 230, 118, 130))
-            stream.setColorAt(1.0, QColor(185, 251, 192, 220))
+            stream.setColorAt(0.76, QColor(0, 230, 118, 128))
+            stream.setColorAt(1.0, QColor(185, 251, 192, 215))
             painter.setPen(QPen(QBrush(stream), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             painter.drawLine(QPointF(cx, head_y - tail_len), QPointF(cx, head_y))
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(220, 255, 230, 220))
+            painter.setBrush(QColor(220, 255, 230, 225))
             painter.drawEllipse(QPointF(cx, head_y), 1.6, 1.6)
 
     elif name == "Ocean Wave":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        for amp, freq, spd, y_base, col in (
-            (7.5, 2.2, 1.2, 0.58, QColor(14, 165, 233, 88)),
-            (5.5, 3.1, -1.6, 0.68, QColor(34, 211, 238, 74)),
-        ):
+        crest_pts = []
+        for idx, (amp, freq, spd, y_base, col) in enumerate((
+            (7.5, 2.2, 1.2, 0.58, QColor(14, 165, 233, 86)),
+            (5.5, 3.1, -1.5, 0.68, QColor(34, 211, 238, 72)),
+            (4.0, 4.0, 2.0, 0.77, QColor(103, 232, 249, 54)),
+        )):
             wave = QPainterPath()
-            steps = 28
+            steps = 30
             wave.moveTo(rect.left(), rect.bottom())
+            pts = []
             for s_idx in range(steps + 1):
                 t = s_idx / steps
                 wx = rect.left() + t * rect.width()
                 wy = rect.top() + rect.height() * y_base + amp * math.sin(t * math.pi * freq + p * spd)
                 wave.lineTo(wx, wy)
+                pts.append(QPointF(wx, wy))
+            if idx == 0:
+                crest_pts = pts
             wave.lineTo(rect.right(), rect.bottom())
             wave.closeSubpath()
-            grad = QLinearGradient(rect.left(), rect.top() + rect.height() * 0.4, rect.left(), rect.bottom())
+            grad = QLinearGradient(rect.left(), rect.top() + rect.height() * 0.45, rect.left(), rect.bottom())
             grad.setColorAt(0.0, col)
-            grad.setColorAt(1.0, QColor(6, 78, 120, 35))
+            grad.setColorAt(1.0, QColor(6, 78, 120, 32))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(grad)
             painter.drawPath(wave)
 
+        if crest_pts:
+            foam = QPainterPath()
+            foam.moveTo(crest_pts[0])
+            for pt in crest_pts[1:]:
+                foam.lineTo(pt)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(186, 230, 253, 105), 1.2))
+            painter.drawPath(foam)
+
     elif name == "Synthwave":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
         sun_x = rect.center().x() + math.sin(p * 0.5) * rect.width() * 0.08
-        sun = QRadialGradient(QPointF(sun_x, rect.bottom() - rect.height() * 0.2), rect.width() * 0.36)
-        sun.setColorAt(0.0, QColor(255, 183, 3, 125))
-        sun.setColorAt(0.5, QColor(255, 78, 205, 75))
+        sun_y = rect.bottom() - rect.height() * 0.22
+        sun_r = rect.width() * 0.34
+        sun = QRadialGradient(QPointF(sun_x, sun_y), sun_r)
+        sun.setColorAt(0.0, QColor(255, 183, 3, 118))
+        sun.setColorAt(0.5, QColor(255, 78, 205, 72))
         sun.setColorAt(1.0, Qt.GlobalColor.transparent)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(sun)
         painter.drawRect(rect)
 
-        # Scrolling horizontal retro horizon lines in the bottom half
-        horizon_top = rect.top() + rect.height() * 0.52
+        # Scrolling horizontal retro perspective grid in lower band
+        horizon_top = rect.top() + rect.height() * 0.62
         for i in range(4):
-            prog = (phase * 1.4 + i * 0.25) % 1.0
+            prog = (phase * 1.45 + i * 0.25) % 1.0
             ly = horizon_top + (prog * prog) * (rect.bottom() - horizon_top)
-            alpha = int(155 * prog)
-            painter.setPen(QPen(QColor(255, 78, 205, alpha), 1.1))
+            painter.setPen(QPen(QColor(255, 78, 205, int(135 * prog)), 1.05))
             painter.drawLine(QPointF(rect.left(), ly), QPointF(rect.right(), ly))
 
     elif name == "Sakura":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        blush = QRadialGradient(QPointF(rect.left() + rect.width() * 0.3, rect.center().y()), rect.width() * 0.5)
-        blush.setColorAt(0.0, QColor(244, 114, 182, 58))
+        blush = QRadialGradient(QPointF(rect.left() + rect.width() * 0.3, rect.center().y()), rect.width() * 0.52)
+        blush.setColorAt(0.0, QColor(244, 114, 182, 54))
         blush.setColorAt(1.0, Qt.GlobalColor.transparent)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(blush)
         painter.drawRect(rect)
 
-        for i in range(9):
-            life = (phase * 0.9 + i * 0.111) % 1.0
-            px = rect.left() + ((rect.width() * (0.1 + i * 0.1) + life * rect.width() * 0.45) % rect.width())
-            py = rect.top() + life * rect.height() + 4 * math.sin(p * 2 + i)
-            alpha = int(215 * math.sin(life * math.pi))
+        for i in range(11):
+            life = (phase * 0.85 + i * 0.091) % 1.0
+            px = rect.left() + ((rect.width() * (0.08 + i * 0.09) + life * rect.width() * 0.45) % rect.width())
+            py = rect.top() + life * rect.height() + 4.5 * math.sin(p * 2 + i)
+            alpha = int(210 * math.sin(life * math.pi))
+            scale = 1.0 if i % 2 == 0 else 0.72
             painter.save()
             painter.translate(px, py)
             painter.rotate((phase * 360 + i * 42) % 360)
             painter.setBrush(QColor(249, 168, 212, alpha))
-            painter.drawEllipse(QPointF(0, 0), 3.6, 2.0)
+            painter.drawEllipse(QPointF(0, 0), 3.6 * scale, 2.0 * scale)
             painter.restore()
 
     elif name == "Thunder":
@@ -235,11 +338,11 @@ def paint_theme_signature(
         painter.setBrush(storm)
         painter.drawRect(rect)
 
-        # Crisp periodic electric lightning flash & dual-stroke arc
+        # Crisp periodic electric lightning flash & branched arc along outer edge zones
         cycle = (phase * 2.0) % 1.0
         if cycle < 0.24:
             flash = math.sin((cycle / 0.24) * math.pi)
-            bolt_x = rect.left() + rect.width() * (0.18 if int(phase * 2.0) % 2 == 0 else 0.78)
+            bolt_x = rect.left() + rect.width() * (0.14 if int(phase * 2.0) % 2 == 0 else 0.84)
             halo = QRadialGradient(QPointF(bolt_x, rect.center().y()), rect.width() * 0.34)
             halo.setColorAt(0.0, QColor(250, 204, 21, int(85 * flash)))
             halo.setColorAt(0.55, QColor(96, 165, 250, int(45 * flash)))
@@ -269,11 +372,10 @@ def paint_theme_signature(
         painter.setBrush(core)
         painter.drawRect(rect)
 
-        # Tilted cosmic orbital rings
-        for ring_i, (rx_k, ry_k, tilt, col) in enumerate((
-            (0.36, 0.28, -9.0 + 3.0 * math.sin(p), QColor(192, 132, 252, 58)),
-            (0.28, 0.22, 11.0 - 3.0 * math.cos(p), QColor(244, 114, 182, 48)),
-        )):
+        for rx_k, ry_k, tilt, col in (
+            (0.36, 0.28, -9.0 + 3.0 * math.sin(p), QColor(192, 132, 252, 56)),
+            (0.28, 0.22, 11.0 - 3.0 * math.cos(p), QColor(244, 114, 182, 46)),
+        ):
             painter.save()
             painter.translate(rect.center())
             painter.rotate(tilt)
@@ -282,11 +384,10 @@ def paint_theme_signature(
             painter.drawEllipse(QPointF(0, 0), rect.width() * rx_k, rect.height() * ry_k)
             painter.restore()
 
-        # Orbiting cosmic dust particles around the island center
         painter.setPen(Qt.PenStyle.NoPen)
-        for i in range(10):
-            angle = p * (1.2 if i % 2 == 0 else -0.9) + i * (2.0 * math.pi / 10)
-            rx = rect.width() * (0.20 + (i % 3) * 0.11)
+        for i in range(12):
+            angle = p * (1.2 if i % 2 == 0 else -0.9) + i * (2.0 * math.pi / 12)
+            rx = rect.width() * (0.18 + (i % 3) * 0.11)
             ry = rect.height() * (0.24 + (i % 2) * 0.12)
             ox = rect.center().x() + rx * math.cos(angle)
             oy = rect.center().y() + ry * math.sin(angle)
@@ -294,13 +395,97 @@ def paint_theme_signature(
             painter.setBrush(col)
             painter.drawEllipse(QPointF(ox, oy), 1.6, 1.6)
 
+    elif name == "Anime":
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+        # Shinkai twilight cosmos gradient wash (crimson-rose + celestial cyan + horizon amber)
+        sky_a = QRadialGradient(QPointF(rect.right() - rect.width() * 0.18, rect.top() + rect.height() * 0.18), rect.width() * 0.56)
+        sky_a.setColorAt(0.0, QColor(255, 61, 127, 86))
+        sky_a.setColorAt(1.0, Qt.GlobalColor.transparent)
+        sky_b = QRadialGradient(QPointF(rect.left() + rect.width() * 0.22, rect.bottom()), rect.width() * 0.54)
+        sky_b.setColorAt(0.0, QColor(56, 189, 248, 82))
+        sky_b.setColorAt(1.0, Qt.GlobalColor.transparent)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(sky_a)
+        painter.drawRect(rect)
+        painter.setBrush(sky_b)
+        painter.drawRect(rect)
+
+        # Iconic splitting twilight comet arc gliding across the upper sky
+        ct = (phase * 1.1) % 1.25 - 0.12
+        comet_x = rect.left() + ct * rect.width()
+        comet_y = rect.top() + rect.height() * (0.20 + 0.08 * math.sin(ct * math.pi))
+        tail_x = comet_x - rect.width() * 0.28
+        tail_y = comet_y - rect.height() * 0.14
+        for dy_split, col in ((-2.2, QColor(56, 189, 248, 210)), (2.4, QColor(255, 77, 109, 200))):
+            comet_path = QPainterPath()
+            comet_path.moveTo(tail_x, tail_y + dy_split)
+            comet_path.quadTo((tail_x + comet_x) * 0.5, (tail_y + comet_y) * 0.5 + dy_split * 1.4, comet_x, comet_y)
+            cgrad = QLinearGradient(tail_x, tail_y, comet_x, comet_y)
+            cgrad.setColorAt(0.0, Qt.GlobalColor.transparent)
+            cgrad.setColorAt(0.65, col)
+            cgrad.setColorAt(1.0, QColor(255, 251, 235, 240))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QBrush(cgrad), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawPath(comet_path)
+
+        comet_halo = QRadialGradient(QPointF(comet_x, comet_y), 11.0)
+        comet_halo.setColorAt(0.0, QColor(255, 255, 255, 245))
+        comet_halo.setColorAt(0.45, QColor(253, 224, 71, 150))
+        comet_halo.setColorAt(1.0, Qt.GlobalColor.transparent)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(comet_halo)
+        painter.drawEllipse(QPointF(comet_x, comet_y), 11.0, 11.0)
+
+        # Kinetic anime action streaks framing outer top/bottom rails
+        for y_frac, w_frac, spd, off, col in (
+            (0.11, 0.30, 2.7, 0.00, QColor(125, 211, 252, 195)),
+            (0.18, 0.22, 3.4, 0.55, QColor(255, 255, 255, 145)),
+            (0.84, 0.28, 3.0, 0.32, QColor(255, 143, 171, 185)),
+            (0.91, 0.20, 2.3, 0.78, QColor(56, 189, 248, 165)),
+        ):
+            t = (phase * spd + off) % 1.35 - 0.35
+            sw = rect.width() * w_frac
+            sx = rect.left() + t * rect.width()
+            sy = rect.top() + rect.height() * y_frac
+            sgrad = QLinearGradient(sx, sy, sx + sw, sy)
+            sgrad.setColorAt(0.0, Qt.GlobalColor.transparent)
+            sgrad.setColorAt(0.76, col)
+            sgrad.setColorAt(1.0, QColor(255, 255, 255, 230))
+            painter.setPen(QPen(QBrush(sgrad), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawLine(QPointF(sx, sy), QPointF(sx + sw, sy))
+
+        # Luminous four-point anime kira-kira sparkles with soft outer glow
+        painter.setPen(Qt.PenStyle.NoPen)
+        for i in range(9):
+            life = (phase * 1.15 + i * 0.111) % 1.0
+            sx = rect.left() + ((rect.width() * (0.07 + 0.105 * i) + phase * 44) % rect.width())
+            sy = rect.top() + rect.height() * (0.14 + ((i * 0.31) % 0.72))
+            r = 2.8 + 4.8 * abs(math.sin(p * 1.6 + i * 0.9))
+            alpha = int(240 * (0.35 + 0.65 * abs(math.sin(life * math.pi))))
+            col = QColor(255, 255, 255, alpha) if i % 3 == 0 else (QColor(125, 211, 252, alpha) if i % 3 == 1 else QColor(255, 158, 181, alpha))
+            if r > 5.0:
+                bloom = QRadialGradient(QPointF(sx, sy), r * 1.4)
+                bloom.setColorAt(0.0, QColor(col.red(), col.green(), col.blue(), alpha // 3))
+                bloom.setColorAt(1.0, Qt.GlobalColor.transparent)
+                painter.setBrush(bloom)
+                painter.drawEllipse(QPointF(sx, sy), r * 1.4, r * 1.4)
+            star = QPainterPath()
+            star.moveTo(sx, sy - r)
+            star.quadTo(sx, sy, sx + r, sy)
+            star.quadTo(sx, sy, sx, sy + r)
+            star.quadTo(sx, sy, sx - r, sy)
+            star.quadTo(sx, sy, sx, sy - r)
+            star.closeSubpath()
+            painter.setBrush(col)
+            painter.drawPath(star)
+
     else:  # Obsidian stealth glass specular sweep
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        sweep_x = rect.left() + ((phase * 0.85) % 1.4 - 0.2) * rect.width()
-        band_w = rect.width() * 0.28
+        sweep_x = rect.left() + ((phase * 0.9) % 1.4 - 0.2) * rect.width()
+        band_w = rect.width() * 0.30
         beam = QLinearGradient(sweep_x, rect.top(), sweep_x + band_w, rect.bottom())
         beam.setColorAt(0.0, Qt.GlobalColor.transparent)
-        beam.setColorAt(0.5, QColor(255, 255, 255, 34))
+        beam.setColorAt(0.5, QColor(255, 255, 255, 36))
         beam.setColorAt(1.0, Qt.GlobalColor.transparent)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(beam)

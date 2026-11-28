@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import (
 from app_icon import get_app_icon
 from preferences import PROFILE, PREFERENCES, is_autostart_enabled, read_json, save_preferences, set_autostart_enabled
 from theme_fx import paint_theme_signature
-from themes import THEME_PROFILES, THEMES, resolve_theme_name
+from themes import THEME_PROFILES, THEMES, lyric_text_color, resolve_theme_name
 
 
 class ToggleSwitch(QAbstractButton):
@@ -138,7 +138,7 @@ class IslandPreview(QWidget):
         self.motion = QPropertyAnimation(self, b"progress")
         self.motion.setDuration(420)
         self.motion.setEasingCurve(QEasingCurve.Type.OutBack)
-        self.fx_timer = QTimer(self, interval=30)
+        self.fx_timer = QTimer(self, interval=24)
         self.fx_timer.timeout.connect(self._step_fx)
         self.fx_timer.start()
 
@@ -153,7 +153,7 @@ class IslandPreview(QWidget):
 
     def _step_fx(self):
         if self.animated:
-            self._phase = (self._phase + 0.012) % 1.0
+            self._phase = (self._phase + 0.008) % 1.0
             self.update()
 
     def apply(self, theme_name, surface, accent, shape, effect="Theme Signature", animate=True):
@@ -204,10 +204,10 @@ class IslandPreview(QWidget):
         painter.drawRoundedRect(bounds, 12, 12)
 
         width = min(bounds.width() - 40, 310 + self.progress * 70)
-        height = 66
+        height = 68
         notch = self.shape == "Notch Nook"
         glass = self.shape == "Liquid Glass"
-        body = QRectF((self.width() - width) / 2, 1 if notch else 22, width, height)
+        body = QRectF((self.width() - width) / 2, 1 if notch else 21, width, height)
         radius = 18.0 if notch else 28.0
 
         clip = self._notch_path(body, radius) if notch else QPainterPath()
@@ -297,24 +297,31 @@ class IslandPreview(QWidget):
             "Thunder": "Stormfront · High Voltage",
             "Ocean Wave": "Deep Tide · Horizon",
             "Galaxy": "Supermassive · Cosmic",
+            "Anime": "Suzume · RADWIMPS",
         }.get(self.theme_name, "Midnight City · M83")
         sub_text = {
-            "Formula 1": "♪  Sector 1 · DRS Enabled",
+            "Formula 1": "♪  Lights out · Sector 1 DRS",
             "Matrix": "♪  Wake up, Neo…",
             "Synthwave": "♪  There's something inside you…",
             "Sakura": "♪  Petals drifting in the wind",
             "Thunder": "♪  Thunderstruck · Live",
             "Ocean Wave": "♪  Bioluminescent waves",
             "Galaxy": "♪  Starlight across the nebula",
+            "Anime": "♪  Beyond the twilight sky…",
         }.get(self.theme_name, "♪  Waiting in a car…")
 
         painter.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold))
         painter.setPen(QColor("#ffffff"))
-        painter.drawText(body.adjusted(52, 8, -50, -30), Qt.AlignmentFlag.AlignVCenter, title_text)
+        painter.drawText(body.adjusted(52, 8, -50, -32), Qt.AlignmentFlag.AlignVCenter, title_text)
 
-        painter.setFont(QFont("Segoe UI", 9))
-        painter.setPen(QColor(self.accent.lighter(135)))
-        painter.drawText(body.adjusted(52, 32, -50, -8), Qt.AlignmentFlag.AlignVCenter, sub_text)
+        lyric_box = body.adjusted(48, 34, -46, -10)
+        painter.setPen(QPen(QColor(255, 255, 255, 24), 1.0))
+        painter.setBrush(QColor(8, 10, 16, 132))
+        painter.drawRoundedRect(lyric_box, 8, 8)
+
+        painter.setFont(QFont("Segoe UI", 9, QFont.Weight.DemiBold))
+        painter.setPen(lyric_text_color(self.accent.name()))
+        painter.drawText(lyric_box.adjusted(8, 0, -6, 0), Qt.AlignmentFlag.AlignVCenter, sub_text)
 
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(self.accent)
@@ -437,8 +444,8 @@ class Settings(QWidget):
         super().__init__()
         self.setWindowTitle("HM-Bar Settings")
         self.setWindowIcon(get_app_icon())
-        self.resize(860, 815)
-        self.setMinimumSize(780, 660)
+        self.resize(860, 845)
+        self.setMinimumSize(780, 680)
         self.setStyleSheet(STYLE)
         self.active = {**read_json(PROFILE / "settings.json"), **read_json(PREFERENCES)}
         self.inputs = {}
@@ -470,13 +477,17 @@ class Settings(QWidget):
 
         theme_grid = QGridLayout()
         theme_grid.setSpacing(8)
+        total_themes = len(THEME_PROFILES)
         for idx, (name, info) in enumerate(THEME_PROFILES.items()):
             icon_color = info["accent"] or "#60a5fa"
             pill = QPushButton(name, icon=qta.icon(info["icon"], color=icon_color))
             pill.setToolTip(info["tagline"])
             pill.setCursor(Qt.CursorShape.PointingHandCursor)
             pill.clicked.connect(lambda _, t=name: self.select_theme(t))
-            theme_grid.addWidget(pill, idx // 4, idx % 4)
+            if total_themes % 4 == 1 and idx == total_themes - 1:
+                theme_grid.addWidget(pill, idx // 4, 1, 1, 2)
+            else:
+                theme_grid.addWidget(pill, idx // 4, idx % 4)
             self.theme_pills[name] = pill
         hero_layout.addLayout(theme_grid)
         root.addWidget(hero)
@@ -578,6 +589,10 @@ class Settings(QWidget):
         self.inputs["launcher_animations"] = self._row_toggle(
             launcher, "Animate App Launcher", "Slide and fade the 4×4 launcher grid",
             self.active.get("launcher_animations", True),
+        )
+        self.inputs["show_charging_percent"] = self._row_toggle(
+            launcher, "Show Charging %", "Display battery percentage on idle pill & power events",
+            self.active.get("show_charging_percent", True),
         )
         self.autostart_check = self._row_toggle(
             launcher, "Start with Windows", "Launch HM-Bar automatically when you sign in",
@@ -723,6 +738,7 @@ class Settings(QWidget):
             "animate_artwork": True,
             "default_panel": "Performance",
             "launcher_animations": True,
+            "show_charging_percent": True,
         }
         for key, value in defaults.items():
             ctrl = self.inputs[key]

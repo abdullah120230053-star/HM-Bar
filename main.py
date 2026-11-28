@@ -22,7 +22,7 @@ from elided_label import ElidedLabel
 from media_icon import MediaIcon
 from media_seek import MediaSeekBar
 from visibility_hotkey import VisibilityHotkey
-from themes import THEMES, resolve_theme_name, theme_tokens
+from themes import THEMES, lyric_text_color, resolve_theme_name, theme_tokens
 from theme_fx import paint_theme_signature
 from workspace import Workspace
 from app_styles import get_stylesheet
@@ -217,9 +217,12 @@ class DynamicIsland(QWidget):
         self.shine_anim.setEasingCurve(QEasingCurve.Type.OutQuad)
         
         self.charging_phase = 0.0
+        self.power_event_kind = "plug"
         self.charging_anim = QPropertyAnimation(self, b"charging_phase")
-        self.charging_anim.setDuration(3000)
+        self.charging_anim.setDuration(2600)
         self.charging_anim.setEasingCurve(QEasingCurve.Type.InOutSine)
+        self.charging_cleanup_timer = QTimer(self, singleShot=True)
+        self.charging_cleanup_timer.timeout.connect(self.cleanup_charging_anim)
         
         self.is_dialog_open = False
         self.is_editing_tasks = False
@@ -276,8 +279,8 @@ class DynamicIsland(QWidget):
         self.cover_intro = QTimer(self, singleShot=True)
         self.cover_intro.timeout.connect(self.finish_cover_intro)
         self.cover_entrance = False
-        self.COMPACT_LYRIC_W = 350
-        self.EXPANDED_LYRIC_W = 425
+        self.COMPACT_LYRIC_W = 360
+        self.EXPANDED_LYRIC_W = 435
         
                             
         self.basic_controls_index = 0
@@ -485,9 +488,17 @@ class DynamicIsland(QWidget):
     def _apply_lyric_alpha(self, alpha: float):
         if not hasattr(self, "lyric_strip"):
             return
-        tint = QColor(self.accent_color).lighter(135)
-        a = max(40, min(255, int(255 * float(alpha))))
-        self.lyric_strip.setStyleSheet(f"color: rgba({tint.red()}, {tint.green()}, {tint.blue()}, {a}); font-size: 12px; font-weight: 600;")
+        tint = lyric_text_color(self.accent_color)
+        a = max(60, min(255, int(255 * float(alpha))))
+        bg_a = max(40, min(156, int(156 * float(alpha))))
+        bdr_a = max(8, min(28, int(28 * float(alpha))))
+        self.lyric_strip.setStyleSheet(
+            f"color: rgba({tint.red()}, {tint.green()}, {tint.blue()}, {a});"
+            f" background-color: rgba(8, 10, 16, {bg_a});"
+            f" border: 1px solid rgba(255, 255, 255, {bdr_a});"
+            " border-radius: 9px; margin-left: 22px; margin-right: 22px;"
+            " padding: 2px 12px; font-size: 12px; font-weight: 600;"
+        )
 
     def apply_theme(self):
         theme_key = resolve_theme_name(self.settings.get("theme"))
@@ -840,6 +851,16 @@ class DynamicIsland(QWidget):
             if self.animation_style == "Glow Sweep": self.paint_glow_sweep(painter, rect, radius)
             elif self.animation_style == "Fluid Blobs": self.paint_fluid_blobs(painter, rect, radius)
             elif self.animation_style == "Neon Border": self.paint_neon_border(painter, rect, radius)
+        # Soft dark readability scrim behind text & compact lyrics on bright animated themes
+        if can_anim or self.current_state == "Notify":
+            scrim = QLinearGradient(rect.left(), rect.center().y(), rect.right(), rect.center().y())
+            scrim.setColorAt(0.0, QColor(8, 10, 16, 20))
+            scrim.setColorAt(0.18, QColor(8, 10, 16, 86))
+            scrim.setColorAt(0.82, QColor(8, 10, 16, 86))
+            scrim.setColorAt(1.0, QColor(8, 10, 16, 20))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(scrim)
+            painter.drawRoundedRect(p_rect, radius, radius)
         elif is_glass:
             sheen = QLinearGradient(rect.topLeft(), rect.bottomLeft())
             sheen.setColorAt(0.0, QColor(255, 255, 255, 42))
@@ -934,10 +955,10 @@ class DynamicIsland(QWidget):
             painter.drawRoundedRect(pr, radius, radius)
 
     def update_animation(self):
-        self.gradient_phase = (self.gradient_phase + 0.005) % 1.0
+        self.gradient_phase = (self.gradient_phase + 0.0055) % 1.0
         self.weather_bg_phase = (self.weather_bg_phase + 0.003) % 1.0
         if hasattr(self, "equalizer") and self.equalizer.isVisible():
-            eq_accent = self.album_accent_color if self.album_accent_color != QColor(0, 0, 0) else QColor(self.accent_color)
+            eq_accent = self.album_accent_color if (self.album_accent_color != QColor(0, 0, 0) and self.album_accent_color.lightness() >= 115) else lyric_text_color(self.accent_color)
             self.equalizer.set_state(self.media_state == "Playing", eq_accent)
             self.equalizer.advance(self.gradient_phase)
         active_theme = resolve_theme_name(self.settings.get("theme"))
@@ -1000,6 +1021,10 @@ class DynamicIsland(QWidget):
         self.perf_layout.addWidget(self.cpu_label); self.perf_layout.addWidget(self.ram_label)
         self.equalizer = EqualizerWidget()
         self.equalizer.hide()
+        self.battery_badge = QLabel()
+        self.battery_badge.setObjectName("BatteryBadge")
+        self.battery_badge.hide()
+        self.header_layout.addWidget(self.battery_badge)
         self.header_layout.addWidget(self.equalizer)
         self.header_layout.addWidget(self.media_controls); self.header_layout.addWidget(self.perf_widget); self.media_controls.hide(); self.perf_widget.hide()
         
@@ -1022,8 +1047,8 @@ class DynamicIsland(QWidget):
         
         self.content_layout.addWidget(self.header_widget)
         self.lyric_strip = ElidedLabel()
-        self.lyric_strip.setFixedHeight(24)
-        self.lyric_strip.setContentsMargins(25, 0, 25, 2)
+        self.lyric_strip.setFixedHeight(26)
+        self.lyric_strip.setContentsMargins(0, 0, 0, 0)
         self._apply_lyric_alpha(1.0)
         self.lyric_fade = QVariantAnimation(self)
         self.lyric_fade.setDuration(240)
@@ -1086,93 +1111,143 @@ class DynamicIsland(QWidget):
 
     def paint_charging_ears(self, painter, rect, radius):
         p = self.charging_phase
-        if p <= 0: return
-        
+        if p <= 0:
+            return
+
+        is_unplug = self.power_event_kind == "unplug"
         opacity = math.sin(p * math.pi)
-        centerX = rect.center().x()
         centerY = rect.top() + rect.height() / 2
-        
+        left_edge = rect.left()
+        right_edge = rect.right()
+
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
 
-                                                    
-        glow_path = QPainterPath()
-        glow_path.addRoundedRect(rect.adjusted(-20*opacity, -10*opacity, 20*opacity, 10*opacity), radius+10, radius+10)
-        
-                                 
-        for i in range(5):
-            alpha = int(70 * opacity / (i + 1))
-            glow_grad = QRadialGradient(rect.center(), rect.width() / 1.5)
-                                                         
-            color = QColor(0, 255, 255, alpha) if i % 2 == 0 else QColor(140, 0, 255, alpha)
-            painter.setPen(QPen(color, 12 + i*8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            painter.drawPath(glow_path)
+        if not is_unplug:
+            # Plug-In Animation: Emerald-cyan energy surge & outward plasma beams
+            glow_path = QPainterPath()
+            glow_path.addRoundedRect(
+                rect.adjusted(-18 * opacity, -9 * opacity, 18 * opacity, 9 * opacity),
+                radius + 9, radius + 9,
+            )
+            for i in range(4):
+                alpha = int(78 * opacity / (i + 1))
+                color = QColor(16, 185, 129, alpha) if i % 2 == 0 else QColor(56, 189, 248, alpha)
+                painter.setPen(QPen(color, 10 + i * 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                painter.drawPath(glow_path)
 
-                                                        
-        beam_len = 500 * opacity
-        left_edge = rect.left()
-        right_edge = rect.right()
-        
-                                   
-        for i in range(3):
-            beam_w = 4 - i
-            if beam_w <= 0: continue
-            alpha = int(180 * opacity / (i + 1))
-            r_beam_grad = QLinearGradient(right_edge, centerY, right_edge + beam_len, centerY)
-            r_beam_grad.setColorAt(0.0, QColor(255, 255, 255, alpha))
-            r_beam_grad.setColorAt(0.1, QColor(0, 240, 255, alpha))
-            r_beam_grad.setColorAt(0.5, QColor(160, 0, 255, alpha // 2))
-            r_beam_grad.setColorAt(1.0, QColor(0, 0, 0, 0))
-            
-            painter.setPen(QPen(QBrush(r_beam_grad), beam_w + 1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawLine(QPointF(right_edge, centerY), QPointF(right_edge + beam_len, centerY))
+            beam_len = 340 * opacity
+            for edge, direction in ((right_edge, 1.0), (left_edge, -1.0)):
+                for i in range(3):
+                    beam_w = 4 - i
+                    alpha = int(190 * opacity / (i + 1))
+                    grad = QLinearGradient(edge, centerY, edge + direction * beam_len, centerY)
+                    grad.setColorAt(0.0, QColor(255, 255, 255, alpha))
+                    grad.setColorAt(0.14, QColor(52, 211, 153, alpha))
+                    grad.setColorAt(0.52, QColor(56, 189, 248, alpha // 2))
+                    grad.setColorAt(1.0, QColor(0, 0, 0, 0))
+                    painter.setPen(QPen(QBrush(grad), beam_w + 1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    painter.drawLine(QPointF(edge, centerY), QPointF(edge + direction * beam_len, centerY))
 
-                                  
-        for i in range(3):
-            beam_w = 4 - i
-            if beam_w <= 0: continue
-            alpha = int(180 * opacity / (i + 1))
-            l_beam_grad = QLinearGradient(left_edge, centerY, left_edge - beam_len, centerY)
-            l_beam_grad.setColorAt(0.0, QColor(255, 255, 255, alpha))
-            l_beam_grad.setColorAt(0.1, QColor(0, 240, 255, alpha))
-            l_beam_grad.setColorAt(0.5, QColor(160, 0, 255, alpha // 2))
-            l_beam_grad.setColorAt(1.0, QColor(0, 0, 0, 0))
-            
-            painter.setPen(QPen(QBrush(l_beam_grad), beam_w + 1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-            painter.drawLine(QPointF(left_edge, centerY), QPointF(left_edge - beam_len, centerY))
+            painter.setBrush(QColor(236, 253, 245, int(245 * opacity)))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawEllipse(QPointF(right_edge, centerY), 4.0, 3.2)
+            painter.drawEllipse(QPointF(left_edge, centerY), 4.0, 3.2)
+        else:
+            # Unplug Animation: Warm amber-coral contractive shockwave & dissipating sparks
+            collapse = 1.0 - min(1.0, p)
+            ripple_pad = 30.0 * collapse
+            ring_path = QPainterPath()
+            ring_path.addRoundedRect(
+                rect.adjusted(-ripple_pad, -ripple_pad * 0.38, ripple_pad, ripple_pad * 0.38),
+                radius + ripple_pad * 0.35, radius + ripple_pad * 0.35,
+            )
+            for i in range(3):
+                alpha = int(88 * opacity / (i + 1))
+                col = QColor(245, 158, 11, alpha) if i % 2 == 0 else QColor(251, 113, 133, alpha)
+                painter.setPen(QPen(col, 6 + i * 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                painter.drawPath(ring_path)
 
-                                      
-        painter.setBrush(QColor(255, 255, 255, int(255 * opacity)))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.drawEllipse(QPointF(right_edge, centerY), 4, 3)
-        painter.drawEllipse(QPointF(left_edge, centerY), 4, 3)
-        
+            retract_start = 150.0 * (1.0 - p * 0.85)
+            for edge, direction in ((right_edge, 1.0), (left_edge, -1.0)):
+                spark_x = edge + direction * retract_start
+                sgrad = QLinearGradient(spark_x, centerY, edge, centerY)
+                sgrad.setColorAt(0.0, QColor(0, 0, 0, 0))
+                sgrad.setColorAt(0.65, QColor(251, 191, 36, int(195 * opacity)))
+                sgrad.setColorAt(1.0, QColor(251, 113, 133, int(220 * opacity)))
+                painter.setPen(QPen(QBrush(sgrad), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                painter.drawLine(QPointF(spark_x, centerY), QPointF(edge, centerY))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(253, 230, 138, int(235 * opacity)))
+                painter.drawEllipse(QPointF(spark_x, centerY), 2.8, 2.8)
+
         painter.restore()
 
-    def check_power_status(self):
+    def _battery_info(self):
         try:
             battery = psutil.sensors_battery()
-            if battery:
-                is_plugged = battery.power_plugged
-                if is_plugged and not self.last_power_plugged:
-                    self.trigger_charging_anim()
-                self.last_power_plugged = is_plugged
-        except: pass
+            if battery is not None:
+                return int(round(battery.percent)), bool(battery.power_plugged)
+        except Exception:
+            pass
+        return None
+
+    def _update_battery_badge(self):
+        if not hasattr(self, "battery_badge"):
+            return
+        show_pct = (getattr(self, "preferences", None) or {}).get("show_charging_percent", True)
+        info = self._battery_info() if show_pct else None
+        if info is None or self.current_state != "Idle" or self.is_charging or self.show_compact_media():
+            self.battery_badge.hide()
+            return
+        pct, plugged = info
+        if plugged:
+            fg, bg, bdr, prefix = "#6ee7b7", "rgba(16, 185, 129, 36)", "rgba(52, 211, 153, 95)", "⚡"
+        elif pct <= 20:
+            fg, bg, bdr, prefix = "#fcd34d", "rgba(245, 158, 11, 38)", "rgba(251, 191, 36, 95)", ""
+        else:
+            fg, bg, bdr, prefix = "#e2e8f0", "rgba(255, 255, 255, 20)", "rgba(255, 255, 255, 36)", ""
+        self.battery_badge.setFixedHeight(22)
+        self.battery_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.battery_badge.setText(f"{prefix}{pct}%")
+        self.battery_badge.setStyleSheet(
+            f"color: {fg}; background: {bg}; border: 1px solid {bdr};"
+            " border-radius: 10px; padding: 0px 8px; font-size: 11px; font-weight: 700;"
+        )
+        self.battery_badge.show()
+
+    def check_power_status(self):
+        info = self._battery_info()
+        if info is None:
+            return
+        _, is_plugged = info
+        if is_plugged != self.last_power_plugged:
+            self.trigger_power_anim("plug" if is_plugged else "unplug")
+        self.last_power_plugged = is_plugged
+        if self.current_state == "Idle" and not self.is_charging:
+            self._update_battery_badge()
 
     def trigger_charging_anim(self):
+        self.trigger_power_anim("plug")
+
+    def trigger_power_anim(self, kind: str = "plug"):
+        self.power_event_kind = "unplug" if kind == "unplug" else "plug"
         self.is_charging = True
+        self.charging_cleanup_timer.stop()
+        self.update_feature_view()
         self.execute_liquid_transition()
         self.charging_anim.stop()
         self.charging_anim.setStartValue(0.0)
         self.charging_anim.setEndValue(1.0)
         self.charging_anim.start()
-        QTimer.singleShot(3100, self.cleanup_charging_anim)
+        self.charging_cleanup_timer.start(2700)
 
     def cleanup_charging_anim(self):
         self.is_charging = False
         self.charging_phase = 0.0
+        self.update_feature_view()
         self.execute_liquid_transition()
 
     def show_key_event(self, name, is_on):
@@ -1531,7 +1606,27 @@ class DynamicIsland(QWidget):
 
 
 
+    def _power_status_text(self) -> tuple[str, str, str]:
+        """Return (label, icon_name, icon_color) for plug/unplug events."""
+        show_pct = (getattr(self, "preferences", None) or {}).get("show_charging_percent", True)
+        info = self._battery_info()
+        pct_suffix = f" · {info[0]}%" if (show_pct and info is not None) else ""
+        if self.power_event_kind == "unplug":
+            base = "On Battery" if pct_suffix else "Unplugged"
+            return f"{base}{pct_suffix}", "mdi.power-plug-off", "#fbbf24"
+        base = "Charging" if pct_suffix else "Power Connected"
+        return f"{base}{pct_suffix}", "mdi.lightning-bolt", "#34d399"
+
     def update_content(self):
+        if hasattr(self, "battery_badge"):
+            self._update_battery_badge()
+        if self.is_charging:
+            label, icon_name, icon_col = self._power_status_text()
+            self.equalizer.hide()
+            self.status_text.setText(label)
+            self.status_icon.setPixmap(qta.icon(icon_name, color=icon_col).pixmap(18, 18))
+            self.update()
+            return
         if self.current_state == "Idle":
             feature = self.features[self.current_feature_index]
             focus = self.workspace.timer_status() if hasattr(self, "workspace") else ""
@@ -1653,14 +1748,27 @@ class DynamicIsland(QWidget):
             return
         self.refresh_preferences()
 
+    def toggle_charging_percent(self, enabled):
+        try:
+            save_preferences({"show_charging_percent": enabled})
+        except OSError as error:
+            QMessageBox.warning(self, "Battery setting", str(error))
+            return
+        self.refresh_preferences()
+
     def update_feature_view(self):
-        self.notification_detail.setVisible(self.current_state == "Notify" and bool(self.active_desktop_alert))
+        if hasattr(self, "battery_badge"):
+            self._update_battery_badge()
+        self.notification_detail.setVisible(self.current_state == "Notify" and bool(self.active_desktop_alert) and not self.is_charging)
         feature = self.features[self.current_feature_index]
         hover_media = self.current_state == "Hover" and feature == "media" and not self.is_charging
+        if hover_media and not self.showing_lyrics and self.pending_lyric:
+            self.media_lyric_text = self.pending_lyric
+            self.showing_lyrics = True
         show_hover_lyric = hover_media and self.showing_lyrics and bool(self.media_lyric_text)
         self.lyric_strip.setVisible(show_hover_lyric)
         self.media_seek.setVisible(hover_media)
-        if self.current_state == "Idle":
+        if self.is_charging or self.current_state == "Idle":
             self.perf_panel.hide(); self.perf_widget.hide(); self.media_controls.hide(); self.weather_panel.hide(); self.calendar_panel.hide(); self.month_panel.hide(); self.basics_panel.hide()
             self.header_widget.show(); self.update_content(); return
         if self.current_state == "Notify":
@@ -1794,19 +1902,25 @@ class DynamicIsland(QWidget):
         sr = self.screen().availableGeometry(); return sr.x() + (sr.width() // 2) - (width // 2)
 
     def execute_liquid_transition(self):
-        if self.is_charging: w, h = 850, 40
+        if self.is_charging: w, h = 420, 44
         elif self.current_state == "Idle": 
             if self.show_compact_media() and self.showing_lyrics:
                 w, h = self.COMPACT_LYRIC_W, self.IDLE_H
             elif self.show_compact_media():
                 w, h = 290, self.IDLE_H
+            elif (getattr(self, "preferences", None) or {}).get("show_charging_percent", True) and self._battery_info() is not None:
+                w, h = 258, self.IDLE_H
             else:
                 w, h = self.IDLE_W, self.IDLE_H
         elif self.current_state == "Notify":
             w, h = (420, 73) if self.active_desktop_alert else (self.NOTIFY_W, self.NOTIFY_H)
         else:
             feature = self.features[self.current_feature_index]
-            if feature == "media": w, h = (self.EXPANDED_LYRIC_W, 104) if (self.showing_lyrics and self.media_lyric_text) else (self.MUSIC_W, self.MUSIC_H)
+            if feature == "media":
+                if not self.showing_lyrics and self.pending_lyric:
+                    self.media_lyric_text = self.pending_lyric
+                    self.showing_lyrics = True
+                w, h = (self.EXPANDED_LYRIC_W, 108) if (self.showing_lyrics and self.media_lyric_text) else (self.MUSIC_W, self.MUSIC_H)
             elif feature == "perf": w, h = self.PERF_W, self.PERF_H
             elif feature == "weather": w, h = self.WEATHER_W, self.WEATHER_H
             elif feature == "calendar": 
@@ -1962,6 +2076,10 @@ class DynamicIsland(QWidget):
         lyrics.setCheckable(True)
         lyrics.setChecked((self.preferences or {}).get("lyrics_enabled", True))
         lyrics.triggered.connect(self.toggle_lyrics)
+        charge_pct = menu.addAction("Show charging %")
+        charge_pct.setCheckable(True)
+        charge_pct.setChecked((self.preferences or {}).get("show_charging_percent", True))
+        charge_pct.triggered.connect(self.toggle_charging_percent)
         themes = menu.addMenu("Theme")
         for name in THEMES:
             action = themes.addAction(name)
