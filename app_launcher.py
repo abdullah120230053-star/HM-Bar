@@ -108,10 +108,12 @@ class AppLauncher(QWidget):
                 text-align: left;
                 padding: 0 12px;
                 border: 1px solid {t['border']};
+                border-top-color: {t['border_strong']};
                 border-radius: 13px;
                 color: {t['text']};
-                background: {t['bg_card']};
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t['bg_card']}, stop:1 {t['bg_elevated']});
                 font: 600 12px 'Segoe UI', sans-serif;
+                outline: none;
             }}
             #AppTile:hover, #AppTile:focus {{
                 border-color: {t['accent']};

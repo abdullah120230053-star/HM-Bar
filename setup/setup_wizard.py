@@ -143,8 +143,8 @@ class InstallWorker(QThread):
 
 SETUP_STYLE = """
 QWidget {
-    background: #0f131f;
-    color: #eef2ff;
+    background: #0B0F17;
+    color: #F0F6FC;
     font-family: 'Segoe UI', sans-serif;
     font-size: 13px;
 }
@@ -153,72 +153,82 @@ QLabel#Hero {
     font-family: 'Segoe UI', sans-serif;
     font-size: 24px;
     font-weight: 700;
+    color: #F0F6FC;
+    letter-spacing: -0.3px;
 }
-QLabel#Sub { color: #9facca; font-size: 13px; }
+QLabel#Sub { color: #8B9BB4; font-size: 13px; }
 QLabel#StepPill {
-    background: #171d2f;
-    color: #7d8aa8;
-    border: 1px solid rgba(255, 255, 255, 16);
+    background: #131A26;
+    color: #8B9BB4;
+    border: 1px solid #1E293B;
     border-radius: 10px;
-    padding: 4px 10px;
+    padding: 5px 11px;
     font-size: 11px;
     font-weight: 600;
 }
 QLabel#StepPillActive {
-    background: rgba(139, 182, 255, 36);
-    color: #dce9ff;
-    border: 1px solid #8bb6ff;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(0, 229, 255, 36), stop:1 rgba(59, 130, 246, 44));
+    color: #F0F6FC;
+    border: 1px solid #00E5FF;
     border-radius: 10px;
-    padding: 4px 10px;
+    padding: 5px 11px;
     font-size: 11px;
     font-weight: 700;
 }
 QFrame#Card {
-    background: #171d2f;
-    border: 1px solid rgba(255, 255, 255, 22);
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #172030, stop:0.18 #131A26, stop:1 #0F1520);
+    border: 1px solid #1E293B;
+    border-top-color: rgba(0, 229, 255, 42);
     border-radius: 16px;
 }
 QLineEdit {
-    background: #111625;
-    color: #eef2ff;
-    border: 1px solid rgba(255, 255, 255, 28);
-    border-radius: 9px;
-    padding: 8px 11px;
+    background: #090D14;
+    color: #F0F6FC;
+    border: 1px solid #1E293B;
+    border-radius: 10px;
+    padding: 9px 12px;
 }
-QLineEdit:focus { border-color: #8bb6ff; }
+QLineEdit:focus { border-color: #00E5FF; }
 QPushButton {
-    background: #212b42;
-    color: #eef2ff;
-    border: 1px solid rgba(255, 255, 255, 26);
-    border-radius: 9px;
+    background: #131A26;
+    color: #F0F6FC;
+    border: 1px solid #1E293B;
+    border-top-color: rgba(240, 246, 252, 24);
+    border-radius: 10px;
     padding: 8px 16px;
     font-weight: 600;
+    outline: none;
 }
-QPushButton:hover { border-color: #9bc0ff; background: #293654; }
+QPushButton:hover { border-color: #00E5FF; background: #182233; }
 QPushButton#Primary {
-    background: #8bb6ff;
-    color: #0e1628;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #00E5FF, stop:1 #3B82F6);
+    color: #06101B;
     border: none;
     font-weight: 700;
 }
-QPushButton#Primary:hover { background: #adcaff; }
-QPushButton:disabled { opacity: 0.5; }
-QCheckBox { spacing: 10px; padding: 3px 0; }
-QCheckBox::indicator {
-    width: 17px; height: 17px; border-radius: 5px;
-    border: 1px solid #657694; background: #111625;
+QPushButton#Primary:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4CEEFF, stop:1 #60A5FA);
 }
-QCheckBox::indicator:checked { background: #8bb6ff; border: 2px solid #2d4269; }
+QPushButton:disabled { opacity: 0.45; }
+QCheckBox { spacing: 10px; padding: 4px 0; color: #F0F6FC; }
+QCheckBox::indicator {
+    width: 18px; height: 18px; border-radius: 6px;
+    border: 1px solid #1E293B; background: #090D14;
+}
+QCheckBox::indicator:checked {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #00E5FF, stop:1 #3B82F6);
+    border: 1px solid #00E5FF;
+}
 QProgressBar {
-    background: #111625;
-    border: 1px solid rgba(255, 255, 255, 20);
-    border-radius: 6px;
-    height: 12px;
+    background: #090D14;
+    border: 1px solid #1E293B;
+    border-radius: 7px;
+    height: 13px;
     text-align: center;
 }
 QProgressBar::chunk {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #65e6b7, stop:1 #8bb6ff);
-    border-radius: 5px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #00E5FF, stop:1 #3B82F6);
+    border-radius: 6px;
 }
 """
 

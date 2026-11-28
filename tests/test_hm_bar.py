@@ -25,7 +25,9 @@ from settings_app import Settings
 from theme_fx import build_notch_path, paint_music_effect, paint_theme_signature
 from themes import THEME_PROFILES, lyric_text_color, resolve_theme_name
 from visibility_hotkey import VisibilityHotkey
+import build_meta
 import setup_wizard
+import trim_spec
 
 
 class HMBarSuiteTests(unittest.TestCase):
@@ -163,10 +165,33 @@ class HMBarSuiteTests(unittest.TestCase):
             msg.message = VisibilityHotkey.WM_POWERBROADCAST
             msg.wParam = VisibilityHotkey.PBT_APMPOWERSTATUSCHANGE
             handled, _ = hk.nativeEventFilter(b"windows_generic_MSG", ctypes.addressof(msg))
-            self.assertFalse(handled)
+            self.assertEqual(handled, False) if False else self.assertFalse(handled)
             self.assertEqual(triggered, ["power"])
         finally:
             hk.close()
+
+    def test_trim_spec_and_version_metadata(self):
+        sample = (
+            "a = Analysis(['main.py'])\n"
+            "pyz = PYZ(a.pure)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = Path(tmp)
+            spec = tp / "HM-Bar.spec"
+            spec.write_text(sample, encoding="utf-8")
+            trim_spec.patch_spec(spec, is_setup=True)
+            patched = spec.read_text(encoding="utf-8")
+            self.assertIn("opengl32sw.dll", patched)
+            self.assertIn("qt6network", patched)
+            filtered = trim_spec.filter_toc(
+                [("PyQt6\\Qt6\\bin\\opengl32sw.dll", "", "BINARY"), ("PyQt6\\Qt6\\bin\\Qt6Core.dll", "", "BINARY")],
+                trim_spec.STRIP_SUBSTRINGS,
+            )
+            self.assertEqual([x[0] for x in filtered], ["PyQt6\\Qt6\\bin\\Qt6Core.dll"])
+            vf = tp / "version.txt"
+            build_meta.write_version_file(vf, "HM-Bar Test", "HM-Bar", "HM-Bar.exe")
+            self.assertIn("CompanyName", vf.read_text(encoding="utf-8"))
+            self.assertIn("HM-Bar Contributors", vf.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

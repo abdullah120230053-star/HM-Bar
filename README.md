@@ -27,8 +27,8 @@
       <img src="docs/assets/hm-bar-in-action.gif" alt="Animated HM-Bar tour showing live battery percentage pill, power plug/unplug animations, and frosted synced lyrics" />
     </td>
     <td width="50%" align="center">
-      <b>13 Signature Themes & Live Settings Studio</b><br/><br/>
-      <img src="docs/assets/hm-bar-settings.gif" alt="Animated appearance tour cycling through Obsidian, Formula 1, Cyberpunk, Matrix, Synthwave, Galaxy, and Anime" />
+      <b>14 Themes & Live Settings Studio</b><br/><br/>
+      <img src="docs/assets/hm-bar-settings.gif" alt="Animated appearance tour cycling through Obsidian, Formula 1, Cyberpunk, Matrix, Synthwave, Galaxy, Anime, and None" />
     </td>
   </tr>
   <tr>
@@ -37,8 +37,8 @@
       <img src="docs/assets/hm-bar-features-reel.gif" alt="Animated feature reel showing performance, weather, calendar, month progress, searchable 4x4 launcher, and sidebar workspace" />
     </td>
     <td width="50%" align="center">
-      <b>Setup Wizard, Fitted Brand Identity & Themes</b><br/><br/>
-      <img src="docs/assets/hm-bar-modern-suite.gif" alt="Animated tour of the native Windows Setup Wizard alongside Formula 1 and Anime HM-Bar Settings" />
+      <b>Arctic Cyan UI, Abstract Horizon Notch Icon & Setup</b><br/><br/>
+      <img src="docs/assets/hm-bar-arctic-studio.png" alt="Arctic Cyan Settings studio, Abstract Horizon Notch icon sizes, and native Windows Setup Wizard" />
     </td>
   </tr>
 </table>
@@ -79,7 +79,7 @@
 | Area | Highlights |
 | --- | --- |
 | **Music & Synced Lyrics** | Shows current track, artwork, play/pause/skip, and an interactive seek bar. Prioritizes **Spotify** when selected, animates cover art (`1–8s` intro), and syncs `.lrc` lyrics inside the island. |
-| **Appearance & Motion** | Choose from **13 animated themes** (`Obsidian`, `Formula 1`, `Cyberpunk`, `Aurora`, `Solar Flare`, `Midnight`, `Matrix`, `Ocean Wave`, `Synthwave`, `Sakura`, `Thunder`, `Galaxy`, `Anime`) or any custom accent, switch between **Default**, **Liquid Glass**, and **Notch Nook**, toggle **Show Charging %** with distinct plug/unplug animations, and layer **Theme Signature**, **Fluid Blobs**, **Glow Sweep**, **Neon Border**, or **Off**. |
+| **Appearance & Motion** | Built with an **Arctic Cyan** studio UI (`#0B0F17` carbon slate, `#00E5FF → #3B82F6` accents) and crisp **Abstract Horizon Notch** tray icon. Choose from **14 themes** (`Obsidian`, `Formula 1`, `Cyberpunk`, `Aurora`, `Solar Flare`, `Midnight`, `Matrix`, `Ocean Wave`, `Synthwave`, `Sakura`, `Thunder`, `Galaxy`, `Anime`, and clean `None`) or any custom accent, switch between **Default**, **Liquid Glass**, and **Notch Nook**, toggle **Show Charging %** with distinct plug/unplug animations, and layer **Theme Signature**, **Fluid Blobs**, **Glow Sweep**, **Neon Border**, or **Off**. |
 | **Sidebar Workspace** | Clean left-rail desktop companion housing **Focus Timer** (synced to the collapsed island), auto-saving **Notes**, drag-and-drop **File Shelf**, **AirPad**, **Desktop Tools**, **Clipboard**, **Notifications**, and **Sabri**. |
 | **Desktop Tools** | Screen **Color Picker**, local **Windows OCR** text snip, unscaled window **Snap Left / Right**, **Meeting Timer**, battery & camera/mic privacy indicators, **Git status**, **npm build**, and **Docker** container status. |
 | **Windows Notifications** | Displays live Windows toast alerts (including Gmail & WhatsApp Web detection) with optional message preview masking and an in-memory 20-item history. |
@@ -109,11 +109,13 @@ uv pip install --python .venv\Scripts\python.exe -r requirements.txt
 .\.venv\Scripts\python.exe main.py
 ```
 
-To build `HM-Bar.exe`, `HM-Bar-Settings.exe`, `HM-Bar-Uninstall.exe`, and `HM-Bar-Setup.exe` (outputting into `setup\` and `dist\`):
+To build `HM-Bar.exe`, `HM-Bar-Settings.exe`, `HM-Bar-Uninstall.exe`, `HM-Bar-Setup.exe`, and `SHA256SUMS.txt` (with pruned binaries and Windows PE metadata into `setup\` and `dist\`):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\setup\build_exe.ps1
 ```
+
+To verify downloaded binaries against `SHA256SUMS.txt`: `Get-FileHash -Algorithm SHA256 HM-Bar-Setup.exe`. For Authenticode CI signing in GitHub Releases, configure repository secrets `WINDOWS_PFX_BASE64` and `WINDOWS_PFX_PASSWORD` (or pass `-SelfSign` / `-PfxPath` locally).
 
 Local settings, notes, stashed images, and preferences live under `%LOCALAPPDATA%\DynamicIslandPro`.
 

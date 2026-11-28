@@ -238,7 +238,7 @@ class Workspace(QDialog):
                 font-size: 13px;
             }}
             #Sidebar {{
-                background: {t['bg_elevated']};
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t['bg_elevated']}, stop:1 {t['bg']});
                 border-right: 1px solid {t['border']};
             }}
             #BrandTitle {{
@@ -269,12 +269,12 @@ class Workspace(QDialog):
                 color: {t['text']};
             }}
             #SidebarNav::item:selected {{
-                background: {t['bg_selected']};
-                color: {t['text']};
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {t['bg_selected']}, stop:1 {t['bg_card']});
+                color: #ffffff;
                 border: 1px solid {t['accent']};
             }}
             #SidebarAction {{
-                background: {t['bg_card']};
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t['bg_card']}, stop:1 {t['bg_elevated']});
                 color: {t['text']};
                 border: 1px solid {t['border']};
                 border-radius: 10px;
@@ -301,7 +301,7 @@ class Workspace(QDialog):
                 background: transparent;
             }}
             #Card {{
-                background: {t['bg_elevated']};
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t['bg_card']}, stop:1 {t['bg_elevated']});
                 border: 1px solid {t['border']};
                 border-radius: 16px;
             }}
@@ -316,7 +316,7 @@ class Workspace(QDialog):
                 color: {t['text']};
             }}
             QPushButton, QSpinBox, QComboBox {{
-                background: {t['bg_card']};
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t['bg_card']}, stop:1 {t['bg_elevated']});
                 color: {t['text']};
                 border: 1px solid {t['border']};
                 border-radius: 9px;
@@ -331,13 +331,13 @@ class Workspace(QDialog):
                 background: {t['bg_selected']};
             }}
             QPushButton#PrimaryButton {{
-                background: {t['accent']};
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {t['accent']}, stop:1 {t['accent_hover']});
                 color: {t['accent_text']};
                 border: none;
                 font-weight: 700;
             }}
             QPushButton#PrimaryButton:hover {{
-                background: {t['accent_hover']};
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {t['accent_hover']}, stop:1 #a5b4fc);
             }}
             QTextEdit, QListWidget {{
                 background: {t['bg_elevated']};

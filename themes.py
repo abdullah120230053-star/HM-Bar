@@ -150,25 +150,25 @@ def lyric_text_color(accent_hex: str) -> QColor:
 
 
 def theme_tokens(surface_hex: str, accent_hex: str) -> dict:
-    """Derive cohesive dark-surface tokens from a theme surface and accent color."""
+    """Derive Arctic Cyan / dark carbon slate UI tokens from a surface and accent color."""
     surface = QColor(surface_hex)
     accent = QColor(accent_hex)
-    s_hex = surface.name() if surface.isValid() else "#0e1016"
-    a_hex = accent.name() if accent.isValid() else "#60a5fa"
+    s_hex = mix_hex(surface.name() if surface.isValid() else "#0B0F17", "#0B0F17", 0.45)
+    a_hex = accent.name() if accent.isValid() else "#00E5FF"
     return {
         "bg": s_hex,
-        "bg_elevated": mix_hex(s_hex, "#ffffff", 0.055),
-        "bg_card": mix_hex(s_hex, "#ffffff", 0.085),
-        "bg_input": mix_hex(s_hex, "#ffffff", 0.065),
-        "bg_hover": mix_hex(s_hex, "#ffffff", 0.13),
-        "bg_selected": mix_hex(s_hex, a_hex, 0.22),
-        "border": "rgba(255, 255, 255, 22)",
-        "border_strong": "rgba(255, 255, 255, 42)",
+        "bg_elevated": mix_hex(s_hex, "#131A26", 0.45),
+        "bg_card": mix_hex(s_hex, "#182233", 0.55),
+        "bg_input": "#090D14",
+        "bg_hover": mix_hex("#131A26", "#00E5FF", 0.12),
+        "bg_selected": mix_hex("#131A26", a_hex, 0.24),
+        "border": "#1E293B",
+        "border_strong": "rgba(0, 229, 255, 95)",
         "accent": a_hex,
-        "accent_soft": rgba(a_hex, 0.18),
-        "accent_hover": mix_hex(a_hex, "#ffffff", 0.20),
-        "accent_text": "#0d1320" if QColor(a_hex).lightness() > 135 else "#ffffff",
-        "text": "#f4f6fc",
-        "text_secondary": "#aab6cf",
-        "text_muted": "#7d89a3",
+        "accent_soft": rgba(a_hex, 0.20),
+        "accent_hover": mix_hex(a_hex, "#3B82F6", 0.35),
+        "accent_text": "#06101B" if QColor(a_hex).lightness() > 125 else "#F0F6FC",
+        "text": "#F0F6FC",
+        "text_secondary": "#CBD5E1",
+        "text_muted": "#8B9BB4",
     }

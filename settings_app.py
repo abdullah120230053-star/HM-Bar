@@ -291,98 +291,105 @@ class IslandPreview(QWidget):
 
 STYLE = """
 QWidget {
-    background: #0a0c10;
-    color: #f1f5f9;
+    background: #0B0F17;
+    color: #F0F6FC;
     font-family: 'Segoe UI';
     font-size: 13px;
 }
 QLabel { background: transparent; }
-QLabel#Hero { font-size: 20px; font-weight: 700; color: #f8fafc; }
-QLabel#RowTitle { font-size: 13px; font-weight: 600; color: #f8fafc; }
-QLabel#Muted { color: #94a3b8; font-size: 12px; }
-QLabel#Status { color: #94a3b8; font-size: 12px; }
+QLabel#Hero { font-size: 20px; font-weight: 700; color: #F0F6FC; letter-spacing: -0.2px; }
+QLabel#RowTitle { font-size: 13px; font-weight: 600; color: #F0F6FC; }
+QLabel#Muted { color: #8B9BB4; font-size: 12px; }
+QLabel#Status { color: #8B9BB4; font-size: 12px; }
 
 QFrame#HeroCard, QFrame#SettingRow {
-    background: #12151e;
-    border: 1px solid rgba(255, 255, 255, 20);
-    border-radius: 14px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #172030, stop:0.18 #131A26, stop:1 #0F1520);
+    border: 1px solid #1E293B;
+    border-top-color: rgba(0, 229, 255, 42);
+    border-radius: 15px;
 }
 QFrame#Divider {
-    background: rgba(255, 255, 255, 16);
+    background: #1E293B;
     max-height: 1px;
 }
 QFrame#SegTrack {
-    background: #0b0d14;
-    border: 1px solid rgba(255, 255, 255, 18);
-    border-radius: 9px;
+    background: #090D14;
+    border: 1px solid #1E293B;
+    border-radius: 10px;
 }
 QPushButton#SegBtn {
     background: transparent;
-    color: #94a3b8;
-    border: none;
-    border-radius: 7px;
-    padding: 6px 11px;
+    color: #8B9BB4;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 6px 12px;
     font-weight: 600;
+    outline: none;
 }
 QPushButton#SegBtn:hover {
-    color: #f8fafc;
-    background: rgba(255, 255, 255, 14);
+    color: #F0F6FC;
+    background: rgba(0, 229, 255, 16);
 }
 QPushButton#SegBtn:checked {
-    background: #252d42;
-    color: #ffffff;
-    border: 1px solid #60a5fa;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(0, 229, 255, 38), stop:1 rgba(59, 130, 246, 46));
+    color: #F0F6FC;
+    border: 1px solid #00E5FF;
 }
 
 QPushButton#NavPill {
-    background: #12151e;
-    color: #94a3b8;
-    border: 1px solid rgba(255, 255, 255, 18);
-    border-radius: 10px;
+    background: #131A26;
+    color: #8B9BB4;
+    border: 1px solid #1E293B;
+    border-radius: 11px;
     padding: 7px 16px;
     font-weight: 600;
+    outline: none;
 }
 QPushButton#NavPill:hover {
-    color: #ffffff;
-    border-color: rgba(255, 255, 255, 42);
+    color: #F0F6FC;
+    border-color: rgba(0, 229, 255, 95);
+    background: #172030;
 }
 QPushButton#NavPill:checked {
-    background: #1c2436;
-    color: #ffffff;
-    border: 1.5px solid #60a5fa;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 rgba(0, 229, 255, 34), stop:1 rgba(59, 130, 246, 44));
+    color: #F0F6FC;
+    border: 1.5px solid #00E5FF;
 }
 
 QComboBox, QSpinBox, QPushButton {
-    background: #191e2b;
-    color: #f1f5f9;
-    border: 1px solid rgba(255, 255, 255, 24);
-    border-radius: 9px;
+    background: #131A26;
+    color: #F0F6FC;
+    border: 1px solid #1E293B;
+    border-top-color: rgba(240, 246, 252, 24);
+    border-radius: 10px;
     padding: 6px 12px;
     font-weight: 600;
     outline: none;
 }
 QComboBox QAbstractItemView {
-    background: #161a24;
-    color: #f1f5f9;
-    border: 1px solid rgba(255, 255, 255, 34);
-    selection-background-color: #252d42;
+    background: #131A26;
+    color: #F0F6FC;
+    border: 1px solid #1E293B;
+    selection-background-color: #1E293B;
 }
 QPushButton:hover, QPushButton:focus, QComboBox:focus, QSpinBox:focus {
-    border-color: #60a5fa;
-    background: #22293a;
+    border-color: #00E5FF;
+    background: #182233;
 }
 QPushButton#Save {
-    background: #3b82f6;
-    color: #ffffff;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #00E5FF, stop:1 #3B82F6);
+    color: #06101B;
     border: none;
     font-weight: 700;
-    padding: 8px 18px;
+    padding: 8px 20px;
 }
-QPushButton#Save:hover { background: #60a5fa; }
+QPushButton#Save:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4CEEFF, stop:1 #60A5FA);
+}
 QScrollArea { background: transparent; border: none; }
 QScrollArea > QWidget > QWidget { background: transparent; }
 QScrollBar:vertical { background: transparent; width: 7px; margin: 2px 0; }
-QScrollBar::handle:vertical { background: rgba(255, 255, 255, 42); border-radius: 3px; min-height: 24px; }
+QScrollBar::handle:vertical { background: #1E293B; border-radius: 3px; min-height: 24px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; height: 0px; }
 """
@@ -709,20 +716,22 @@ class Settings(QWidget):
 
     def update_preview(self):
         surface, accent = THEMES[self.selected_theme]
-        effective_accent = self.accent or accent or "#60a5fa"
+        effective_accent = self.accent or accent or "#00E5FF"
         for name, pill in self.theme_pills.items():
             info = THEME_PROFILES[name]
-            pill_accent = info["accent"] or "#60a5fa"
+            pill_accent = info["accent"] or "#00E5FF"
             if name == self.selected_theme:
                 pill.setStyleSheet(
-                    f"background: {info['surface']}; color: #ffffff; border: 1.5px solid {pill_accent}; border-radius: 10px; padding: 7px 12px;"
+                    f"background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(0,229,255,34), stop:0.25 {info['surface']}, stop:1 #0B0F17); "
+                    f"color: #F0F6FC; border: 1.5px solid {pill_accent}; border-radius: 10px; padding: 7px 12px; font-weight: 700;"
                 )
             else:
                 pill.setStyleSheet(
-                    "background: #161a24; color: #94a3b8; border: 1px solid rgba(255,255,255,20); border-radius: 10px; padding: 7px 12px;"
+                    "background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #172030, stop:1 #111824); "
+                    "color: #8B9BB4; border: 1px solid #1E293B; border-radius: 10px; padding: 7px 12px;"
                 )
         if hasattr(self, "accent_swatch"):
-            self.accent_swatch.setStyleSheet(f"background: {effective_accent}; border: 1px solid rgba(255,255,255,90); border-radius: 10px;")
+            self.accent_swatch.setStyleSheet(f"background: {effective_accent}; border: 1px solid rgba(240,246,252,110); border-radius: 10px;")
         self.preview.apply(
             self.selected_theme,
             surface,
@@ -731,6 +740,27 @@ class Settings(QWidget):
             self.inputs["animation_style"].currentText(),
             self.inputs["panel_motion"].currentText() != "Reduced",
         )
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        surface, accent = THEMES.get(self.selected_theme, ("#131A26", "#00E5FF"))
+        glow_col = QColor(self.accent or accent or "#00E5FF")
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        grad = QLinearGradient(0, 0, self.width(), 220)
+        c1 = QColor("#00E5FF")
+        c1.setAlpha(24)
+        c2 = QColor(glow_col if glow_col.isValid() else "#3B82F6")
+        c2.setAlpha(22)
+        c3 = QColor("#3B82F6")
+        c3.setAlpha(16)
+        grad.setColorAt(0.0, c1)
+        grad.setColorAt(0.45, c2)
+        grad.setColorAt(0.8, c3)
+        grad.setColorAt(1.0, QColor(0, 0, 0, 0))
+        painter.fillRect(0, 0, self.width(), 220, grad)
+        painter.end()
 
     def pick_accent(self):
         color = QColorDialog.getColor(QColor(self.accent or "#60a5fa"), self, "Pick custom accent")
