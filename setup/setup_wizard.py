@@ -278,12 +278,13 @@ class SetupWizard(QWidget):
         l0.setSpacing(10)
         l0.addWidget(QLabel("<b>Welcome to HM-Bar</b>"))
         desc = QLabel(
-            "This wizard installs HM-Bar and HM-Bar Settings for your Windows account.\n\n"
+            "This 4-step wizard installs HM-Bar and HM-Bar Settings for your Windows account.\n\n"
             "Included in this release:\n"
-            "  • Animated Dynamic Island with Default, Liquid Glass, and Notch Nook styles\n"
-            "  • Now Playing media controls, interactive seek bar, cover art & synced lyrics\n"
+            "  • Arctic Cyan Studio UI & crisp Abstract Horizon Notch system tray icon\n"
+            "  • 20 Themes (including 8 cinematic character reels & clean None default) + 3 shapes\n"
+            "  • Now Playing controls, LRCLIB timestamped synced lyrics & BatteryMeter power surge\n"
             "  • Sidebar Workspace: Focus timer, Notes, File Shelf, AirPad, Desktop Tools & Sabri\n"
-            "  • Windows toast notification feed, system tray icon, and Ctrl+H toggle"
+            "  • Windows toast notification feed, global Ctrl+H toggle & native uninstaller"
         )
         desc.setWordWrap(True)
         l0.addWidget(desc)

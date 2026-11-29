@@ -49,14 +49,18 @@
 
 ### Option 1: Windows Setup Installer (recommended)
 
-1. Download **HM-Bar-Setup.exe** from the [latest Windows x64 release](https://github.com/abdullah120230053-star/HM-Bar/releases/latest).
-2. Run **HM-Bar-Setup.exe** to install **HM-Bar** and **HM-Bar Settings**, create Start Menu / Desktop shortcuts, optionally enable Windows startup, and register the native Windows uninstaller.
+1. Download **HM-Bar-Setup.exe** from the [latest Windows x64 release](https://github.com/abdullah120230053-star/HM-Bar/releases/latest) (optionally verify it with `SHA256SUMS.txt`).
+2. Launch **HM-Bar-Setup.exe** and follow the 4-step Arctic Cyan wizard:
+   - **1. Welcome**: Review the included features and click **Continue**.
+   - **2. Options**: Pick your install folder (defaults to `%LOCALAPPDATA%\Programs\HM-Bar`) and choose **Start Menu shortcuts**, **Desktop shortcut**, and **Start HM-Bar with Windows**.
+   - **3. Install**: Extracts **HM-Bar.exe**, **HM-Bar-Settings.exe**, and registers the native Windows uninstaller (`HM-Bar-Uninstall.exe`).
+   - **4. Ready**: Launch **HM-Bar** immediately or open **HM-Bar Settings** to pick your theme.
 
 ### Option 2: Portable Executables
 
 1. Download **HM-Bar.exe** and **HM-Bar-Settings.exe** from the [latest Windows x64 release](https://github.com/abdullah120230053-star/HM-Bar/releases/latest).
-2. Keep both executables in the same folder and launch **HM-Bar.exe**.
-3. Double-click the island (or right-click the **system tray icon**) and open **Settings** to customize everything live.
+2. Keep both executables in the same folder and run **HM-Bar.exe**.
+3. Double-click the island (or right-click the **Abstract Horizon Notch** tray icon) to open **Launcher**, **Workspace**, or **Settings** live.
 
 ---
 

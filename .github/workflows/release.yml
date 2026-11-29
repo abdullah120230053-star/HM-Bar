@@ -55,11 +55,11 @@ jobs:
           HM-Bar $tag for Windows x64
 
           ### What's New
-          - **Slimmed Windows Installer (`HM-Bar-Setup.exe`) & PE Metadata**: Pruned unused OpenGL/PDF/codec/translation binaries, stamped Windows `VSVersionInfo`, added optional Authenticode CI signing, and published `SHA256SUMS.txt`
-          - **14 Signature Themes**: `Formula 1` (apex kerbs, 5-pod gantry lights & DRS airflow), `Anime` (twilight splitting comet, *kira-kira* stars & kinetic streaks), `None` (clean static stealth pill), `Cyberpunk`, `Aurora`, `Solar Flare`, `Midnight`, `Matrix`, `Ocean Wave`, `Synthwave`, `Sakura`, `Thunder`, `Galaxy`, and `Obsidian`
-          - **Power & Battery UX**: Instant native `WM_POWERBROADCAST` plug-in surge & unplug shockwave animations plus toggleable idle battery percentage pill
-          - **Crisp Synced Lyrics**: High-contrast frosted lyrics across all themes, instant hover promotion, and `api.lyrics.ovh` fallback
-          - **Settings & Architecture**: Fitted `HM-Bar` logo, instant local IPC reload on Save, non-sticky theme selection, modular `PanelMixin`, and automated unit tests
+          - **Arctic Cyan Studio UI & Abstract Horizon Notch Icon**: Reimagined dark carbon slate (`#0B0F17` / `#131A26`) UI across Settings, Setup Wizard, Workspace, and App Launcher with `#00E5FF → #3B82F6` accents and a crisp vector tray icon (`16×16`–`256×256`)
+          - **20 Themes & 8 Cinematic Character Reels**: `None` (clean static default) plus 19 dynamic themes including **8 cinematic camera-motion reels** (`Spider-Man`, `Doctor Strange`, `Iron Man`, `Batman`, `Joker`, `Robin`, `Formula 1`, `Anime`) alongside `Obsidian`, `Cyberpunk`, `Aurora`, `Solar Flare`, `Midnight`, `Matrix`, `Ocean Wave`, `Synthwave`, `Sakura`, `Thunder`, and `Galaxy`
+          - **LRCLIB Synced Lyrics**: Real timestamped `.lrc` lyrics matched from LRCLIB and locked to your live Windows playback position, pause, and seek
+          - **BatteryMeter & Live Power Surge Preview**: `WM_POWERBROADCAST` teal charge-in and amber unplug rim waves plus live **Plug in** / **Unplug** test controls in **Settings → Startup**
+          - **Slimmed Windows Installer & PE Metadata**: Updated 4-step `HM-Bar-Setup.exe`, pruned unused Qt6/OpenGL/PDF/codec binaries, stamped Windows `VSVersionInfo`, optional CI Authenticode signing, and `SHA256SUMS.txt`
           "@
           $notesFile = Join-Path $env:RUNNER_TEMP "release_notes.md"
           Set-Content -Path $notesFile -Value $notes -Encoding utf8
