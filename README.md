@@ -1,6 +1,6 @@
 <div align="center">
 
-# HM-Bar
+<h1><img src="docs/assets/hm-bar-logo.png" alt="HM-Bar logo" width="38" height="38" align="absmiddle" />&nbsp; HM-Bar</h1>
 
 **Music, live widgets, desktop tools, notifications, and phone transfers — floating cleanly at the top of Windows.**
 
