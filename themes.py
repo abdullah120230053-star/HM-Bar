@@ -92,10 +92,34 @@ THEME_PROFILES = {
         "icon": "mdi.star-four-points",
         "tagline": "Twilight comet arc, speed lines & kira-kira stars",
     },
+    "Batman": {
+        "surface": "#11151b", "accent": "#e7bf55", "secondary": "#9badc5",
+        "icon": "mdi.weather-night", "tagline": "Moonlit rooftops and a golden searchlight",
+    },
+    "Joker": {
+        "surface": "#170e21", "accent": "#ce85ff", "secondary": "#8dec4c",
+        "icon": "mdi.cards-playing-outline", "tagline": "Purple flashes and spinning green cards",
+    },
+    "Iron Man": {
+        "surface": "#1a0c0d", "accent": "#ff5b51", "secondary": "#ffcc71",
+        "icon": "mdi.hexagon-outline", "tagline": "Reactor rings and gold sparks",
+    },
+    "Spider-Man": {
+        "surface": "#110c1b", "accent": "#ff4e62", "secondary": "#539dff",
+        "icon": "mdi.spider-web", "tagline": "Web lines and a swinging mask",
+    },
+    "Robin": {
+        "surface": "#101810", "accent": "#86d77c", "secondary": "#ffcb72",
+        "icon": "mdi.feather", "tagline": "A staff vault over a rain-lit rooftop",
+    },
+    "Doctor Strange": {
+        "surface": "#190e14", "accent": "#f7aa4d", "secondary": "#40dfc5",
+        "icon": "mdi.creation", "tagline": "A sorcerer opens a spinning amber portal",
+    },
     "None": {
-        "surface": "#0b0d13",
-        "accent": None,
-        "secondary": "#94a3b8",
+        "surface": "#0b0b0b",
+        "accent": "#d0d0d0",
+        "secondary": "#999999",
         "icon": "mdi.circle-off-outline",
         "tagline": "Clean dark pill with no theme animation",
     },
@@ -110,8 +134,9 @@ THEMES = {
 def resolve_theme_name(name: str | None) -> str:
     if name in THEME_PROFILES:
         return name
-    aliases = {"Ember": "Solar Flare", "Orchid": "Cyberpunk"}
-    return aliases.get(name or "", "Obsidian")
+    aliases = {"Ember": "Solar Flare", "Orchid": "Cyberpunk", "DC": "Robin",
+               "Robben": "Robin", "Marvel": "Doctor Strange", "Dr. Strange": "Doctor Strange"}
+    return aliases.get(name or "", "None")
 
 
 def rgba(hex_color: str, alpha: float) -> str:

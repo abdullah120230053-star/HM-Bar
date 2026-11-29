@@ -9,7 +9,7 @@ import math
 import qtawesome as qta
 from PyQt6.QtCore import Qt, QTimer, QRect, QRectF, QPropertyAnimation, QVariantAnimation, QEasingCurve, QPoint, QParallelAnimationGroup, QPointF, pyqtProperty
 from PyQt6.QtGui import (QCursor, QPainter, QColor, QFont, QBrush, QPaintEvent, 
-                         QLinearGradient, QRadialGradient, QPen, QPainterPath, QRegion, QPixmap)
+                         QLinearGradient, QRadialGradient, QPen, QPainterPath, QRegion, QPixmap, QImage)
 from PyQt6.QtNetwork import QLocalServer
 import json
 import os
@@ -19,13 +19,15 @@ import subprocess
 from app_icon import get_app_icon
 from island_panels import PanelMixin
 from preferences import PREFERENCES, read_json, save_preferences, set_autostart_enabled
-from app_launcher import AppLauncher
+from app_launcher import AppLauncher, ThemeReel
+from character_reels import CHARACTER_THEMES
+from power_view import BatteryMeter, paint_power_rim
 from elided_label import ElidedLabel
 from media_icon import MediaIcon
 from media_seek import MediaSeekBar
 from visibility_hotkey import VisibilityHotkey
 from themes import THEMES, lyric_text_color, resolve_theme_name, theme_tokens
-from theme_fx import build_notch_path, paint_music_effect, paint_theme_signature
+from theme_fx import build_notch_path, intro_duration, paint_music_effect, paint_theme_intro, paint_theme_signature
 from workspace import Workspace
 from app_styles import get_stylesheet
 from perf_monitor import PerfMonitor
@@ -213,8 +215,7 @@ class DynamicIsland(QWidget, PanelMixin):
         self.charging_phase = 0.0
         self.power_event_kind = "plug"
         self.charging_anim = QPropertyAnimation(self, b"charging_phase")
-        self.charging_anim.setDuration(2600)
-        self.charging_anim.setEasingCurve(QEasingCurve.Type.InOutSine)
+        self.charging_anim.setDuration(1600)
         self.charging_cleanup_timer = QTimer(self, singleShot=True)
         self.charging_cleanup_timer.timeout.connect(self.cleanup_charging_anim)
         
@@ -270,6 +271,7 @@ class DynamicIsland(QWidget, PanelMixin):
         self.media_lyric_text = ""
         self.pending_lyric = ""
         self.cover = QPixmap()
+        self.neutral_cover = QPixmap()
         self.cover_intro = QTimer(self, singleShot=True)
         self.cover_intro.timeout.connect(self.finish_cover_intro)
         self.cover_entrance = False
@@ -323,6 +325,13 @@ class DynamicIsland(QWidget, PanelMixin):
         self.preferences_timer = QTimer(self, interval=3000)
         self.preferences_timer.timeout.connect(self.refresh_preferences)
         self.preferences_timer.start()
+        self.character_reel = ThemeReel(self)
+        self.character_reel.motion.valueChanged.connect(self.refresh_reel_geometry)
+        self.character_reel.motion.stateChanged.connect(self.refresh_reel_geometry)
+        self.intro = QVariantAnimation(self)
+        self.intro.setStartValue(0.0)
+        self.intro.setEndValue(1.0)
+        self.intro.valueChanged.connect(lambda _: self.update())
         self._init_ipc()
         self.launcher = self.create_launcher()
         self.apply_theme()
@@ -517,20 +526,39 @@ class DynamicIsland(QWidget, PanelMixin):
         theme_key = resolve_theme_name(self.settings.get("theme"))
         surface, accent = THEMES[theme_key]
         custom = QColor(self.settings.get("custom_accent", ""))
-        self.accent_color = custom.name() if custom.isValid() else accent or self.get_windows_accent_color()
+        self.accent_color = (
+            accent if self.plain_island else
+            custom.name() if custom.isValid() else accent or self.get_windows_accent_color()
+        )
+        if not self.motion_enabled():
+            if hasattr(self, "intro"):
+                self.intro.stop()
+                self.character_reel.motion.stop()
+                self.character_reel.hide()
+            self.shine_anim.stop()
+            self.shine_phase = -1.0
+            self.charging_anim.stop()
+            self.charging_phase = 0.0
+            if hasattr(self, "anim_group") and self.cover_intro.isActive():
+                self.cover_intro.stop()
+                self.finish_cover_intro()
+            if hasattr(self, "lyric_fade"):
+                self.lyric_fade.stop()
         self.surface_color = QColor(surface)
         self.setStyleSheet(get_stylesheet(self.accent_color))
+        self.battery_badge.set_neutral(self.plain_island)
         if hasattr(self, "lyric_strip"):
             self._apply_lyric_alpha(1.0)
         self.workspace.apply_theme(surface, self.accent_color)
         if hasattr(self, "launcher"):
-            self.launcher.apply_theme(surface, self.accent_color)
+            self.launcher.apply_theme(surface, self.accent_color, theme_key)
         if hasattr(self, "tray_menu"):
             self.tray_menu.setStyleSheet(self._menu_stylesheet())
         if hasattr(self, "perf_bars"):
+            bar_end = self.accent_color if self.plain_island else "#65e6b7"
             bar_css = (
                 "QProgressBar { background-color: rgba(255, 255, 255, 22); border-radius: 3px; border: none; }"
-                f" QProgressBar::chunk {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {self.accent_color}, stop:1 #65e6b7); border-radius: 3px; }}"
+                f" QProgressBar::chunk {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {self.accent_color}, stop:1 {bar_end}); border-radius: 3px; }}"
             )
             for bar in self.perf_bars:
                 bar.setStyleSheet(bar_css)
@@ -559,6 +587,9 @@ class DynamicIsland(QWidget, PanelMixin):
         self.settings["theme"] = name
         save_preferences({"theme": name})
         self.apply_theme()
+        self.recenter_window()
+        self.execute_liquid_transition()
+        self.update_island_geometry(self.get_island_rect(), self.get_current_radius())
         self.save_settings()
 
     def choose_accent(self):
@@ -619,11 +650,44 @@ class DynamicIsland(QWidget, PanelMixin):
         except OSError:
             webbrowser.open("https://open.spotify.com/")
 
+    @property
+    def plain_island(self):
+        return resolve_theme_name(self.settings.get("theme")) == "None"
+
+    @property
+    def effective_island_style(self):
+        return "Default" if self.plain_island else self.island_style
+
+    def motion_enabled(self):
+        return not self.plain_island and (getattr(self, "preferences", None) or {}).get("panel_motion") != "Reduced"
+
+    def play_theme_intro(self):
+        if self.is_charging or not self.motion_enabled() or self.animation_style == "Off":
+            return
+        name = resolve_theme_name(self.settings.get("theme"))
+        self.intro.stop()
+        if name in CHARACTER_THEMES or name == "Formula 1":
+            self.refresh_reel_geometry()
+            self.character_reel.play(name, self.accent_color)
+            return
+        self.intro.setDuration(intro_duration(name))
+        self.intro.start()
+
+    def refresh_reel_geometry(self, *_):
+        rect = self.get_island_rect()
+        self.update_island_geometry(rect, self.get_current_radius())
+        self.update()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.play_theme_intro()
+
     def open_island_panel(self, feature):
         self.current_feature_index = self.features.index(feature)
         self.revert_timer.stop()
         self.current_state = "Hover"
         self.execute_liquid_transition()
+        self.play_theme_intro()
         self.launcher_panel_hold.start(6000)
 
     def mousePressEvent(self, event):
@@ -664,7 +728,7 @@ class DynamicIsland(QWidget, PanelMixin):
             rect.moveTopLeft(self.mapToGlobal(rect.topLeft()))
             self.launcher.open_below(
                 rect, self.screen().availableGeometry(),
-                animated=(self.preferences or {}).get("launcher_animations", True),
+                animated=self.motion_enabled() and self.animation_style != "Off" and (self.preferences or {}).get("launcher_animations", True),
             )
             event.accept()
             return
@@ -698,12 +762,15 @@ class DynamicIsland(QWidget, PanelMixin):
         rect.moveTopLeft(self.mapToGlobal(rect.topLeft()))
         self.launcher.open_below(
             rect, self.screen().availableGeometry(),
-            animated=(self.preferences or {}).get("launcher_animations", True),
+            animated=self.motion_enabled() and self.animation_style != "Off" and (self.preferences or {}).get("launcher_animations", True),
         )
 
     def toggle_visibility(self):
         if self.isVisible():
             self.launcher.close()
+            self.intro.stop()
+            self.character_reel.motion.stop()
+            self.character_reel.hide()
             self.desktop_alerts.clear()
             self.active_desktop_alert = None
             self.revert_timer.stop()
@@ -737,9 +804,8 @@ class DynamicIsland(QWidget, PanelMixin):
                 self.show_notification("Weather", "Error", f"Could not find location: {city}")
 
     def get_current_radius(self):
-        if self.island_style == "Notch Nook":
-            return min(self._island_h / 2.0, 18.0)
-        return min(self._island_h / 2.0, 30.0)
+        height = self.get_island_rect().height()
+        return min(height / 2, 18.0 if self.effective_island_style == "Notch Nook" else 30.0)
 
     @pyqtProperty(int)
     def island_w(self): return self._island_w
@@ -761,7 +827,7 @@ class DynamicIsland(QWidget, PanelMixin):
         return build_notch_path(QRectF(rect), self.get_current_radius())
 
     def _draw_shape(self, painter, rect, radius):
-        if self.island_style == "Notch Nook":
+        if self.effective_island_style == "Notch Nook":
             painter.drawPath(self.build_notch_path(rect))
         else:
             painter.drawRoundedRect(rect, radius, radius)
@@ -771,13 +837,15 @@ class DynamicIsland(QWidget, PanelMixin):
         rect = self.get_island_rect()
         p_rect = rect.adjusted(1, 1, -1, -1)
         radius = self.get_current_radius()
-        is_notch = self.island_style == "Notch Nook"
-        is_glass = self.island_style == "Liquid Glass"
+        is_notch = self.effective_island_style == "Notch Nook"
+        is_glass = self.effective_island_style == "Liquid Glass"
 
-        if self.charging_phase > 0.0:
-            self.paint_charging_ears(painter, rect, radius)
-        
         painter.setPen(Qt.PenStyle.NoPen)
+
+        if self.plain_island:
+            painter.setBrush(self.surface_color)
+            painter.drawRoundedRect(rect, radius, radius)
+            return
 
         if is_notch:
             notch_path = self.build_notch_path(rect)
@@ -830,7 +898,7 @@ class DynamicIsland(QWidget, PanelMixin):
         can_anim = (self.current_state in ("Hover", "Notify") and self.features[self.current_feature_index] == "media") or\
                    (self.current_state == "Idle" and self.features[self.current_feature_index] == "media" and self.media_state in ("Playing", "Paused"))
         
-        if self.animation_style != "Off":
+        if self.motion_enabled() and self.animation_style != "Off":
             paint_theme_signature(
                 painter,
                 QRectF(rect),
@@ -839,7 +907,7 @@ class DynamicIsland(QWidget, PanelMixin):
                 self.gradient_phase,
                 QColor(self.accent_color),
             )
-        if can_anim:
+        if can_anim and self.motion_enabled():
             effect_path = clip_path
             if self.animation_style == "Neon Border":
                 pr = QRectF(rect).adjusted(1, 1, -1, -1)
@@ -883,7 +951,12 @@ class DynamicIsland(QWidget, PanelMixin):
         if self.shine_phase > 0.0 and self.shine_phase < 1.0:
             self.paint_shine_sweep(painter, rect, radius)
         
-        painter.setClipping(False)                   
+        if self.is_charging:
+            paint_power_rim(painter, rect, self.charging_phase, self.power_event_kind == "plug", radius)
+        if hasattr(self, "intro") and self.intro.state() == QVariantAnimation.State.Running:
+            paint_theme_intro(painter, rect, clip_path, resolve_theme_name(self.settings.get("theme")),
+                              self.intro.currentValue(), QColor(self.accent_color))
+        painter.setClipping(False)
                                      
 
     def paint_shine_sweep(self, painter, rect, radius):
@@ -921,6 +994,8 @@ class DynamicIsland(QWidget, PanelMixin):
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
 
     def update_animation(self):
+        if not self.motion_enabled():
+            return
         self.gradient_phase = (self.gradient_phase + 0.0055) % 1.0
         self.weather_bg_phase = (self.weather_bg_phase + 0.003) % 1.0
         if hasattr(self, "equalizer") and self.equalizer.isVisible():
@@ -945,7 +1020,11 @@ class DynamicIsland(QWidget, PanelMixin):
     shine_phase = pyqtProperty(float, get_shine_phase, set_shine_phase)
 
     def get_charging_phase(self): return self._charging_phase
-    def set_charging_phase(self, value): self._charging_phase = value; self.update()
+    def set_charging_phase(self, value):
+        self._charging_phase = value
+        if hasattr(self, "battery_badge"):
+            self.battery_badge.set_phase(value if self.is_charging else 1.0)
+        self.update()
     charging_phase = pyqtProperty(float, get_charging_phase, set_charging_phase)
 
     def set_autostart(self, enabled):
@@ -987,8 +1066,7 @@ class DynamicIsland(QWidget, PanelMixin):
         self.perf_layout.addWidget(self.cpu_label); self.perf_layout.addWidget(self.ram_label)
         self.equalizer = EqualizerWidget()
         self.equalizer.hide()
-        self.battery_badge = QLabel()
-        self.battery_badge.setObjectName("BatteryBadge")
+        self.battery_badge = BatteryMeter()
         self.battery_badge.hide()
         self.header_layout.addWidget(self.battery_badge)
         self.header_layout.addWidget(self.equalizer)
@@ -1063,7 +1141,7 @@ class DynamicIsland(QWidget, PanelMixin):
         if not hasattr(self, 'island_root'): return
         self.island_root.setGeometry(int(rect.x()), int(rect.y()), int(rect.width()), int(rect.height()))
         path = QPainterPath()
-        if self.island_style == "Notch Nook":
+        if self.effective_island_style == "Notch Nook":
             path.moveTo(0, 0)
             path.lineTo(rect.width(), 0)
             path.lineTo(rect.width(), rect.height() - radius)
@@ -1074,82 +1152,8 @@ class DynamicIsland(QWidget, PanelMixin):
         else:
             path.addRoundedRect(QRectF(0, 0, rect.width(), rect.height()), radius, radius)
         self.island_root.setMask(QRegion(path.toFillPolygon().toPolygon()))
-
-    def paint_charging_ears(self, painter, rect, radius):
-        p = self.charging_phase
-        if p <= 0:
-            return
-
-        is_unplug = self.power_event_kind == "unplug"
-        opacity = math.sin(p * math.pi)
-        centerY = rect.top() + rect.height() / 2
-        left_edge = rect.left()
-        right_edge = rect.right()
-
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-
-        if not is_unplug:
-            # Plug-In Animation: Emerald-cyan energy surge & outward plasma beams
-            glow_path = QPainterPath()
-            glow_path.addRoundedRect(
-                rect.adjusted(-18 * opacity, -9 * opacity, 18 * opacity, 9 * opacity),
-                radius + 9, radius + 9,
-            )
-            for i in range(4):
-                alpha = int(78 * opacity / (i + 1))
-                color = QColor(16, 185, 129, alpha) if i % 2 == 0 else QColor(56, 189, 248, alpha)
-                painter.setPen(QPen(color, 10 + i * 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-                painter.drawPath(glow_path)
-
-            beam_len = 340 * opacity
-            for edge, direction in ((right_edge, 1.0), (left_edge, -1.0)):
-                for i in range(3):
-                    beam_w = 4 - i
-                    alpha = int(190 * opacity / (i + 1))
-                    grad = QLinearGradient(edge, centerY, edge + direction * beam_len, centerY)
-                    grad.setColorAt(0.0, QColor(255, 255, 255, alpha))
-                    grad.setColorAt(0.14, QColor(52, 211, 153, alpha))
-                    grad.setColorAt(0.52, QColor(56, 189, 248, alpha // 2))
-                    grad.setColorAt(1.0, QColor(0, 0, 0, 0))
-                    painter.setPen(QPen(QBrush(grad), beam_w + 1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                    painter.setBrush(Qt.BrushStyle.NoBrush)
-                    painter.drawLine(QPointF(edge, centerY), QPointF(edge + direction * beam_len, centerY))
-
-            painter.setBrush(QColor(236, 253, 245, int(245 * opacity)))
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawEllipse(QPointF(right_edge, centerY), 4.0, 3.2)
-            painter.drawEllipse(QPointF(left_edge, centerY), 4.0, 3.2)
-        else:
-            # Unplug Animation: Warm amber-coral contractive shockwave & dissipating sparks
-            collapse = 1.0 - min(1.0, p)
-            ripple_pad = 30.0 * collapse
-            ring_path = QPainterPath()
-            ring_path.addRoundedRect(
-                rect.adjusted(-ripple_pad, -ripple_pad * 0.38, ripple_pad, ripple_pad * 0.38),
-                radius + ripple_pad * 0.35, radius + ripple_pad * 0.35,
-            )
-            for i in range(3):
-                alpha = int(88 * opacity / (i + 1))
-                col = QColor(245, 158, 11, alpha) if i % 2 == 0 else QColor(251, 113, 133, alpha)
-                painter.setPen(QPen(col, 6 + i * 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                painter.drawPath(ring_path)
-
-            retract_start = 150.0 * (1.0 - p * 0.85)
-            for edge, direction in ((right_edge, 1.0), (left_edge, -1.0)):
-                spark_x = edge + direction * retract_start
-                sgrad = QLinearGradient(spark_x, centerY, edge, centerY)
-                sgrad.setColorAt(0.0, QColor(0, 0, 0, 0))
-                sgrad.setColorAt(0.65, QColor(251, 191, 36, int(195 * opacity)))
-                sgrad.setColorAt(1.0, QColor(251, 113, 133, int(220 * opacity)))
-                painter.setPen(QPen(QBrush(sgrad), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-                painter.drawLine(QPointF(spark_x, centerY), QPointF(edge, centerY))
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor(253, 230, 138, int(235 * opacity)))
-                painter.drawEllipse(QPointF(spark_x, centerY), 2.8, 2.8)
-
-        painter.restore()
+        if hasattr(self, "character_reel"):
+            self.character_reel.fit_island(rect, radius, self.effective_island_style == "Notch Nook")
 
     def _battery_info(self):
         try:
@@ -1165,23 +1169,15 @@ class DynamicIsland(QWidget, PanelMixin):
             return
         show_pct = (getattr(self, "preferences", None) or {}).get("show_charging_percent", True)
         info = self._battery_info() if show_pct else None
-        if info is None or self.current_state != "Idle" or self.is_charging or self.show_compact_media():
+        show_idle = self.current_state == "Idle" and not self.show_compact_media()
+        if info is None or not (show_idle or self.is_charging):
             self.battery_badge.hide()
             return
-        pct, plugged = info
-        if plugged:
-            fg, bg, bdr, prefix = "#6ee7b7", "rgba(16, 185, 129, 36)", "rgba(52, 211, 153, 95)", "⚡"
-        elif pct <= 20:
-            fg, bg, bdr, prefix = "#fcd34d", "rgba(245, 158, 11, 38)", "rgba(251, 191, 36, 95)", ""
-        else:
-            fg, bg, bdr, prefix = "#e2e8f0", "rgba(255, 255, 255, 20)", "rgba(255, 255, 255, 36)", ""
-        self.battery_badge.setFixedHeight(22)
-        self.battery_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.battery_badge.setText(f"{prefix}{pct}%")
-        self.battery_badge.setStyleSheet(
-            f"color: {fg}; background: {bg}; border: 1px solid {bdr};"
-            " border-radius: 10px; padding: 0px 8px; font-size: 11px; font-weight: 700;"
-        )
+        percent, plugged = info
+        if self.is_charging:
+            plugged = self.power_event_kind == "plug"
+        self.battery_badge.set_level(percent, plugged)
+        self.battery_badge.set_phase(self.charging_phase if self.is_charging and self.motion_enabled() else 1.0)
         self.battery_badge.show()
 
     def check_power_status(self):
@@ -1198,14 +1194,18 @@ class DynamicIsland(QWidget, PanelMixin):
     def trigger_power_anim(self, kind: str = "plug"):
         self.power_event_kind = "unplug" if kind == "unplug" else "plug"
         self.is_charging = True
+        self.intro.stop()
+        self.character_reel.motion.stop()
+        self.character_reel.hide()
         self.charging_cleanup_timer.stop()
         self.update_feature_view()
         self.execute_liquid_transition()
         self.charging_anim.stop()
         self.charging_anim.setStartValue(0.0)
         self.charging_anim.setEndValue(1.0)
-        self.charging_anim.start()
-        self.charging_cleanup_timer.start(2700)
+        if self.motion_enabled():
+            self.charging_anim.start()
+        self.charging_cleanup_timer.start(2250)
 
     def cleanup_charging_anim(self):
         self.is_charging = False
@@ -1306,14 +1306,11 @@ class DynamicIsland(QWidget, PanelMixin):
 
     def _power_status_text(self) -> tuple[str, str, str]:
         """Return (label, icon_name, icon_color) for plug/unplug events."""
-        show_pct = (getattr(self, "preferences", None) or {}).get("show_charging_percent", True)
-        info = self._battery_info()
-        pct_suffix = f" · {info[0]}%" if (show_pct and info is not None) else ""
         if self.power_event_kind == "unplug":
-            base = "On Battery" if pct_suffix else "Unplugged"
-            return f"{base}{pct_suffix}", "mdi.power-plug-off", "#fbbf24"
-        base = "Charging" if pct_suffix else "Power Connected"
-        return f"{base}{pct_suffix}", "mdi.lightning-bolt", "#34d399"
+            return "On battery", "mdi.power-plug-off", self.accent_color if self.plain_island else "#ffbf73"
+        info = self._battery_info()
+        label = "Fully charged" if info and info[0] >= 100 else "Power connected"
+        return label, "mdi.lightning-bolt", self.accent_color if self.plain_island else "#62efd1"
 
     def update_content(self):
         if hasattr(self, "battery_badge"):
@@ -1335,7 +1332,7 @@ class DynamicIsland(QWidget, PanelMixin):
                 self.status_text.setText(self.workspace.desktop_tools.meeting_status())
                 self.status_icon.setPixmap(qta.icon("mdi.timer-outline", color=self.accent_color).pixmap(18, 18))
             elif self.show_compact_media():
-                self.equalizer.setVisible(True)
+                self.equalizer.setVisible(self.motion_enabled())
                 if self.showing_lyrics and self.media_lyric_text:
                     self.status_text.setText(f"♪ {self.media_lyric_text}")
                 else:
@@ -1378,7 +1375,8 @@ class DynamicIsland(QWidget, PanelMixin):
             self.showing_lyrics = False
             self.cover_intro.stop()
             if state != "Idle":
-                self.cover_intro.start(self.cover_intro_ms())
+                if self.motion_enabled():
+                    self.cover_intro.start(self.cover_intro_ms())
         self.media_state, self.media_title, self.media_artist = state, title, artist; self.album_accent_color = QColor(accent_hex)
         if state == "Idle":
             self.showing_lyrics = False
@@ -1396,8 +1394,10 @@ class DynamicIsland(QWidget, PanelMixin):
         pixmap = QPixmap()
         if pixmap.loadFromData(data):
             self.cover = pixmap
-            self.cover_entrance = (self.preferences or {}).get("animate_artwork", True)
-            self.cover_intro.start(self.cover_intro_ms())
+            self.neutral_cover = QPixmap.fromImage(pixmap.toImage().convertToFormat(QImage.Format.Format_Grayscale8))
+            self.cover_entrance = self.motion_enabled() and (self.preferences or {}).get("animate_artwork", True)
+            if self.motion_enabled():
+                self.cover_intro.start(self.cover_intro_ms())
             if self.current_state == "Hover":
                 self.update_feature_view()
             else:
@@ -1407,7 +1407,8 @@ class DynamicIsland(QWidget, PanelMixin):
         if self.cover.isNull():
             self.status_icon.setPixmap(qta.icon("mdi.music", color="white").pixmap(18, 18))
         else:
-            self.status_icon.setPixmap(self.cover, animate=self.cover_entrance)
+            cover = self.neutral_cover if self.plain_island else self.cover
+            self.status_icon.setPixmap(cover, animate=self.cover_entrance and self.motion_enabled())
             self.cover_entrance = False
 
     def finish_cover_intro(self):
@@ -1432,7 +1433,7 @@ class DynamicIsland(QWidget, PanelMixin):
             self.update_feature_view()
         else:
             self.update_content()
-        if line_changed and text and hover_media and hasattr(self, "lyric_fade"):
+        if line_changed and text and hover_media and self.motion_enabled() and hasattr(self, "lyric_fade"):
             self.lyric_fade.stop()
             self.lyric_fade.setStartValue(0.25)
             self.lyric_fade.setEndValue(1.0)
@@ -1491,7 +1492,7 @@ class DynamicIsland(QWidget, PanelMixin):
             self.update_quick_action()
         if feature == "perf": self.status_text.setText("Performance Status"); self.status_icon.setPixmap(qta.icon('mdi.speedometer', color='white').pixmap(18, 18))
         elif feature == "media":
-            self.equalizer.setVisible(self.media_state in ("Playing", "Paused"))
+            self.equalizer.setVisible(self.motion_enabled() and self.media_state in ("Playing", "Paused"))
             if self.media_state in ("Playing", "Paused"):
                 self.status_text.setText(" · ".join(filter(None, (self.media_title, self.media_artist))))
                 if self.showing_lyrics and self.media_lyric_text:
@@ -1518,7 +1519,7 @@ class DynamicIsland(QWidget, PanelMixin):
         self.basic_controls_index = (self.basic_controls_index + delta) % n
         
                                     
-        if self.island_style == "Notch Nook":
+        if self.effective_island_style == "Notch Nook":
             self.update_quick_action()
         else:
             self.animate_control_balls(True)
@@ -1557,6 +1558,19 @@ class DynamicIsland(QWidget, PanelMixin):
                                                               
                                                                       
         for i, ball in enumerate(self.control_balls):
+            if not self.motion_enabled():
+                if hasattr(ball, "_current_anim"):
+                    ball._current_anim.stop()
+                ball.setVisible(show and i < 3)
+                if show and i < 3:
+                    item = self.basic_controls_items[(self.basic_controls_index + i - 1) % n_items]
+                    ball.setIcon(qta.icon(item["icon"], color="white"))
+                    ball.setToolTip(item["name"])
+                    ball.action_cmd = item["cmd"]
+                    ball.move(targets[i + 1])
+                    ball.graphicsEffect().setOpacity(1.0)
+                    ball.ball_scale = 1.0
+                continue
             if not show:
                                       
                 group = QParallelAnimationGroup(self)
@@ -1600,7 +1614,7 @@ class DynamicIsland(QWidget, PanelMixin):
         sr = self.screen().availableGeometry(); return sr.x() + (sr.width() // 2) - (width // 2)
 
     def execute_liquid_transition(self):
-        if self.is_charging: w, h = 420, 44
+        if self.is_charging: w, h = (278 if self.battery_badge.isHidden() else 310), 51
         elif self.current_state == "Idle": 
             if self.show_compact_media() and self.showing_lyrics:
                 w, h = self.COMPACT_LYRIC_W, self.IDLE_H
@@ -1624,23 +1638,23 @@ class DynamicIsland(QWidget, PanelMixin):
             elif feature == "calendar": 
                 w, h = (self.EDIT_W, self.EDIT_H) if self.is_editing_tasks else (self.CALENDAR_W, self.CALENDAR_H)
             elif feature == "month": w, h = self.MONTH_W, self.MONTH_H
-            elif feature == "basics": w, h = (300, 70) if self.island_style == "Notch Nook" else (self.IDLE_W, self.IDLE_H)
+            elif feature == "basics": w, h = (300, 70) if self.effective_island_style == "Notch Nook" else (self.IDLE_W, self.IDLE_H)
             else: w, h = self.EXP_W, self.EXP_H
         lyrics_visible = self.showing_lyrics and not self.is_charging and (
             (self.current_state == "Idle" and self.show_compact_media())
             or (self.current_state == "Hover" and self.features[self.current_feature_index] == "media")
         )
-        if self.island_style == "Notch Nook" and lyrics_visible:
+        if self.effective_island_style == "Notch Nook" and lyrics_visible:
             h = max(h, 48)
-        motion = (self.preferences or {}).get("panel_motion", "Smooth")
-        if not self.is_charging and motion != "Reduced":
+        motion = (self.preferences or {}).get("panel_motion", "Smooth") if self.motion_enabled() else "Reduced"
+        if not self.is_charging and motion != "Reduced" and self.animation_style != "Theme Signature":
              self.shine_anim.stop(); self.shine_anim.setStartValue(0.0); self.shine_anim.setEndValue(1.0); self.shine_anim.start()
         
                                       
         def set_bg_target(anim, current_val, target_val):
             anim.stop()
             if motion == "Reduced":
-                anim.targetObject().setProperty(bytes(anim.propertyName()).decode(), target_val)
+                anim.targetObject().setProperty(bytes(anim.propertyName()).decode(), 0.0)
             else:
                 anim.setStartValue(current_val)
                 anim.setEndValue(target_val)
@@ -1650,7 +1664,7 @@ class DynamicIsland(QWidget, PanelMixin):
         feat = self.features[self.current_feature_index] if is_hover else None
 
                                         
-        self.animate_control_balls(feat == "basics" and self.island_style != "Notch Nook")
+        self.animate_control_balls(feat == "basics" and self.effective_island_style != "Notch Nook")
         
         set_bg_target(self.weather_bg_anim, self._weather_bg_opacity, 1.0 if feat == "weather" else 0.0)
         set_bg_target(self.perf_bg_anim, self._perf_bg_opacity, 1.0 if feat == "perf" else 0.0)
@@ -1660,18 +1674,22 @@ class DynamicIsland(QWidget, PanelMixin):
         self.anim_group.stop()
         self.transition_refresh.stop()
         duration = {"Smooth": 490, "Fast": 250, "Reduced": 0}.get(motion, 490)
+        if self.is_charging:
+            duration = min(duration, 330)
         if not duration:
             self.island_w, self.island_h = w, h
             self.content_opacity.setOpacity(1.0)
             self.update_feature_view()
             return
-        curve = QEasingCurve.Type.OutExpo if self.current_state == "Idle" else QEasingCurve.Type.OutBack
+        curve = QEasingCurve.Type.OutCubic if self.is_charging else (
+            QEasingCurve.Type.OutExpo if self.current_state == "Idle" else QEasingCurve.Type.OutCubic
+        )
         self.island_w_anim.setEasingCurve(curve)
         self.island_h_anim.setEasingCurve(curve)
         for animation in (self.island_w_anim, self.island_h_anim, self.opacity_anim):
             animation.setDuration(duration)
         self.opacity_anim.setStartValue(self.content_opacity.opacity())
-        self.opacity_anim.setKeyValueAt(0.23, 0.18)
+        self.opacity_anim.setKeyValueAt(0.23, 0.88 if self.is_charging else 0.42)
         self.opacity_anim.setEndValue(1.0)
         self.island_w_anim.setStartValue(self._island_w)
         self.island_w_anim.setEndValue(w)
@@ -1681,8 +1699,13 @@ class DynamicIsland(QWidget, PanelMixin):
         self.anim_group.start()
 
     def change_state(self, new):
-        if self.current_state == new: return
-        self.current_state = new; self.execute_liquid_transition()
+        if self.current_state == new:
+            return
+        opening = self.current_state == "Idle" and new == "Hover"
+        self.current_state = new
+        self.execute_liquid_transition()
+        if opening:
+            self.play_theme_intro()
 
     def set_island_style(self, style):
         self.island_style = style
@@ -1700,10 +1723,17 @@ class DynamicIsland(QWidget, PanelMixin):
         self.update()
 
     def get_island_rect(self):
-        W = min(self._island_w, max(1, self.width() - 52))
-        H = self._island_h
+        W, H = self._island_w, self._island_h
+        reel = getattr(self, "character_reel", None)
+        if reel and reel.motion.state() == QVariantAnimation.State.Running:
+            phase = reel.motion.currentValue()
+            ramp = max(0.0, min(1.0, phase / .18, (1 - phase) / .23))
+            lift = ramp * ramp * (3 - 2 * ramp)
+            W += max(0, 355 - W) * lift
+            H += max(0, 107 - H) * lift
+        W = min(W, max(1, self.width() - 52))
         centerX = self.width() / 2
-        if self.island_style == "Notch Nook":
+        if self.effective_island_style == "Notch Nook":
             return QRectF(centerX - W/2, 0, W, H)
         return QRectF(centerX - W/2, 10, W, H)
 
@@ -1741,7 +1771,8 @@ class DynamicIsland(QWidget, PanelMixin):
         
                                                                             
                                                                               
-        hit_rect = global_rect.adjusted(-15, -10, 80, 50)  
+        margin = 20 if self.current_state == "Hover" else 9
+        hit_rect = global_rect.adjusted(-margin, -margin, margin, margin)
         hwnd = int(self.winId())
         ex = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
         WS_EX_TRANSPARENT = 0x20
@@ -1782,7 +1813,7 @@ class DynamicIsland(QWidget, PanelMixin):
         for name in THEMES:
             action = themes.addAction(name)
             action.setCheckable(True)
-            action.setChecked(self.settings.get("theme", "Obsidian") == name)
+            action.setChecked(resolve_theme_name(self.settings.get("theme")) == name)
             action.triggered.connect(lambda _, selected=name: self.choose_theme(selected))
         themes.addSeparator()
         themes.addAction("Custom accent…", self.choose_accent)

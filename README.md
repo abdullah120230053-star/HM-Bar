@@ -12,7 +12,7 @@
 
 <br/>
 
-![HM-Bar hero animated tour showcasing Formula 1, Anime, Cyberpunk, and Galaxy animated themes with frosted lyrics](docs/assets/hm-bar-hero-tour.gif)
+![HM-Bar hero animated tour showcasing the 8 cinematic character & artwork themes with the Arctic Cyan studio header](docs/assets/hm-bar-hero-tour.gif)
 
 </div>
 
@@ -23,12 +23,12 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <b>Battery %, Plug/Unplug Surge & Frosted Lyrics</b><br/><br/>
-      <img src="docs/assets/hm-bar-in-action.gif" alt="Animated HM-Bar tour showing live battery percentage pill, power plug/unplug animations, and frosted synced lyrics" />
+      <b>Battery %, Plug/Unplug Surge &amp; LRCLIB Synced Lyrics</b><br/><br/>
+      <img src="docs/assets/hm-bar-in-action.gif" alt="Animated HM-Bar preview showing live BatteryMeter % wave, teal charge surge, amber unplug pulse, and LRCLIB timestamped synced lyrics" />
     </td>
     <td width="50%" align="center">
-      <b>14 Themes & Live Settings Studio</b><br/><br/>
-      <img src="docs/assets/hm-bar-settings.gif" alt="Animated appearance tour cycling through Obsidian, Formula 1, Cyberpunk, Matrix, Synthwave, Galaxy, Anime, and None" />
+      <b>20 Themes, Arctic Cyan Settings &amp; Power Preview</b><br/><br/>
+      <img src="docs/assets/hm-bar-settings.gif" alt="Animated appearance tour cycling through Spider-Man, Doctor Strange, Iron Man, Batman, Formula 1, Anime, None, and Startup power preview" />
     </td>
   </tr>
   <tr>
@@ -78,8 +78,9 @@
 
 | Area | Highlights |
 | --- | --- |
-| **Music & Synced Lyrics** | Shows current track, artwork, play/pause/skip, and an interactive seek bar. Prioritizes **Spotify** when selected, animates cover art (`1–8s` intro), and syncs `.lrc` lyrics inside the island. |
-| **Appearance & Motion** | Built with an **Arctic Cyan** studio UI (`#0B0F17` carbon slate, `#00E5FF → #3B82F6` accents) and crisp **Abstract Horizon Notch** tray icon. Choose from **14 themes** (`Obsidian`, `Formula 1`, `Cyberpunk`, `Aurora`, `Solar Flare`, `Midnight`, `Matrix`, `Ocean Wave`, `Synthwave`, `Sakura`, `Thunder`, `Galaxy`, `Anime`, and clean `None`) or any custom accent, switch between **Default**, **Liquid Glass**, and **Notch Nook**, toggle **Show Charging %** with distinct plug/unplug animations, and layer **Theme Signature**, **Fluid Blobs**, **Glow Sweep**, **Neon Border**, or **Off**. |
+| **Music & Synced Lyrics** | Shows current track, artwork, play/pause/skip, and an interactive seek bar. Prioritizes **Spotify** when selected, animates cover art (`1–8s` intro), and syncs timestamped `.lrc` lyrics via **LRCLIB** locked to your Windows playback position — even when paused or scrubbed. |
+| **20 Themes & Motion** | Built with an **Arctic Cyan** studio UI (`#0B0F17` carbon slate, `#00E5FF → #3B82F6` accents) and crisp **Abstract Horizon Notch** tray icon. **None** is the clean neutral default; choose any of **20 themes** including **8 cinematic camera-motion reels** (`Formula 1`, `Anime`, `Spider-Man`, `Doctor Strange`, `Iron Man`, `Batman`, `Joker`, `Robin`) plus `Obsidian`, `Cyberpunk`, `Aurora`, `Solar Flare`, `Midnight`, `Matrix`, `Ocean Wave`, `Synthwave`, `Sakura`, `Thunder`, `Galaxy`, or any custom accent. |
+| **Charging & Power Surge** | Toggle **Show Charging %** for a live `BatteryMeter` in the island with directional **teal charge-in** and **amber unplug** rim waves. In **Settings → Startup**, pick any sample battery percentage and click **Plug in** or **Unplug** to preview the surge live. |
 | **Sidebar Workspace** | Clean left-rail desktop companion housing **Focus Timer** (synced to the collapsed island), auto-saving **Notes**, drag-and-drop **File Shelf**, **AirPad**, **Desktop Tools**, **Clipboard**, **Notifications**, and **Sabri**. |
 | **Desktop Tools** | Screen **Color Picker**, local **Windows OCR** text snip, unscaled window **Snap Left / Right**, **Meeting Timer**, battery & camera/mic privacy indicators, **Git status**, **npm build**, and **Docker** container status. |
 | **Windows Notifications** | Displays live Windows toast alerts (including Gmail & WhatsApp Web detection) with optional message preview masking and an in-memory 20-item history. |

@@ -1,12 +1,15 @@
 import math
+from functools import lru_cache
+from pathlib import Path
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import (
     QBrush, QColor, QConicalGradient, QLinearGradient, QPainter,
-    QPainterPath, QPen, QRadialGradient, QTransform,
+    QPainterPath, QPen, QPixmap, QRadialGradient, QTransform,
 )
 
-from themes import resolve_theme_name
+from themes import THEME_PROFILES, resolve_theme_name
+from character_reels import ACTION_REELS, CHARACTER_THEMES, paint_action_reel, paint_joker_deal
 
 
 def build_notch_path(rect: QRectF, radius: float, scoop_cap: float = 25.0) -> QPainterPath:
@@ -108,7 +111,13 @@ def paint_theme_signature(
     painter.setClipPath(clip_path)
     p = phase * 2.0 * math.pi
 
-    if name == "Formula 1":
+    if name in COMIC_THEMES:
+        painter.setOpacity(painter.opacity() * .31)
+        painter.translate(rect.center())
+        scale = min(1.6, rect.height() / 42)
+        painter.scale(scale, scale)
+        paint_comic_motif(painter, name, phase, accent)
+    elif name == "Formula 1":
         # Subtle diagonal carbon-fiber micro-weave shimmer
         painter.setPen(QPen(QColor(255, 255, 255, 11), 1.0))
         step = 11.0
@@ -580,3 +589,372 @@ def paint_theme_signature(
         painter.drawRect(rect)
 
     painter.restore()
+
+
+
+def material(top, bottom, y0, y1):
+    gradient = QLinearGradient(0, y0, 0, y1)
+    gradient.setColorAt(0, QColor(top))
+    gradient.setColorAt(1, QColor(bottom))
+    return QBrush(gradient)
+
+
+def glow_at(painter, point, radius, color):
+    halo = QRadialGradient(point, radius)
+    halo.setColorAt(0, QColor(color))
+    halo.setColorAt(1, Qt.GlobalColor.transparent)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(halo)
+    painter.drawEllipse(point, radius, radius)
+
+
+CINEMATIC_THEMES = (
+    "Formula 1", "Anime", "Doctor Strange", "Robin",
+    "Spider-Man", "Iron Man", "Joker", "Batman",
+)
+SHOT_CENTERS = (.62, .45, .52, .42, .52, .48, .44, .36)
+
+
+def intro_duration(name):
+    if name in CHARACTER_THEMES:
+        return 1750
+    if name in ACTION_REELS:
+        return 1720
+    return 1450 if name in CINEMATIC_THEMES else 620
+
+
+@lru_cache(maxsize=8)
+def cinematic_shot(name):
+    atlas = QPixmap(str(Path(__file__).resolve().parent / "assets" / "cinematic-themes.png"))
+    if atlas.isNull():
+        return None
+    index = CINEMATIC_THEMES.index(name)
+    x, y = index % 4, index // 4
+    left, right = atlas.width() * x // 4, atlas.width() * (x + 1) // 4
+    top, bottom = atlas.height() * y // 2, atlas.height() * (y + 1) // 2
+    photo = atlas.copy(left, top, right - left, bottom - top)
+    hero = QPixmap(photo.size())
+    hero.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(hero)
+    painter.drawPixmap(0, 0, photo)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+    fade = QLinearGradient(0, 0, photo.width(), 0)
+    for at, alpha in ((0, 0), (.18, 255), (.82, 255), (1, 0)):
+        fade.setColorAt(at, QColor(255, 255, 255, alpha))
+    painter.fillRect(hero.rect(), fade)
+    painter.end()
+    return photo, hero
+
+
+def paint_race_start(painter, rect, progress):
+    """Starting lights black out together, followed by wet-track speed streaks."""
+    h = rect.height()
+    if progress < .36:
+        spacing = min(15, h * .19)
+        y = rect.top() + h * .17
+        gantry = QRectF(rect.center().x() - spacing * 2.7, y - 6, spacing * 5.4, 12)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(13, 17, 24, 224))
+        painter.drawRoundedRect(gantry, 5, 5)
+        for index in range(5):
+            pos = QPointF(rect.center().x() + (index - 2) * spacing, y)
+            lit = (.035 + .044 * index) < progress < .31
+            if lit:
+                glow_at(painter, pos, spacing * .66, QColor(255, 42, 33, 180))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#fff4e5" if lit else "#46212a"))
+            painter.drawEllipse(pos, 2.3, 2.3)
+        return
+    launch = (progress - .36) / .64
+    for index in range(14):
+        side = -1 if index % 2 else 1
+        streak = (index * .137 + launch * (1.2 + index % 3 * .25)) % 1
+        far = rect.center() + QPointF(side * rect.width() * (.09 + streak * .51),
+                                      h * (.04 + streak * (.14 + .17 * (index % 3))))
+        trail = QPointF(side * (7 + 24 * streak), 2 + 8 * streak)
+        tint = QColor("#ff7868" if index % 5 == 0 else "#d0e6f7")
+        tint.setAlpha(round(96 * math.sin(streak * math.pi) * min(1, launch * 8)))
+        painter.setPen(QPen(tint, .7 + streak * 1.2))
+        painter.drawLine(far, far + trail)
+
+
+def paint_cinematic_intro(painter, rect, clip, name, progress, accent):
+    shot = cinematic_shot(name)
+    if shot is None or rect.isEmpty():
+        return False
+    photo, hero = shot
+    focus_y = SHOT_CENTERS[CINEMATIC_THEMES.index(name)]
+    fade = min(1.0, progress * 9, (1 - progress) * 4.2)
+    opacity = fade * fade * (3 - 2 * fade)
+    camera = 1 - (1 - progress) ** 2
+    drift_x, drift_y = .08 - .11 * camera, 0.0
+    if name == "Formula 1":
+        release = max(0.0, (progress - .31) / .69)
+        camera = min(1.9, release ** 1.28 * 1.8)
+        drift_x = -.12 * release + .024 * math.sin(release * math.tau * 1.8)
+        drift_y = -.12 * release
+    elif name == "Anime":
+        drift_x, drift_y = -.18 + camera * .28, .13 - camera * .24
+    elif name == "Spider-Man":
+        drift_x = .14 * math.sin((progress - .5) * math.pi)
+        drift_y = -.10 * math.sin(progress * math.pi)
+    elif name in ("Batman", "Robin"):
+        drift_y = .15 - camera * .17
+    painter.save()
+    painter.setClipPath(clip)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    painter.setOpacity(opacity)
+    painter.fillPath(clip, QColor("#0a0b11"))
+    if name == "Joker":
+        paint_joker_deal(painter, rect, progress)
+        painter.restore()
+        return True
+
+    ratio = rect.width() / rect.height()
+    source_w = photo.width() * (.94 - .13 * camera)
+    source_h = min(photo.height() * .86, source_w / ratio)
+    source_w = source_h * ratio
+    source = QRectF(0, 0, source_w, source_h)
+    source.moveCenter(QPointF(photo.width() * (.49 + .02 * camera), photo.height() * focus_y))
+    painter.drawPixmap(rect, photo, source)
+    painter.fillPath(clip, QColor(5, 7, 14, 34 if name == "Formula 1" else 112))
+
+    wide = max(0.0, min(1.0, (ratio - 2.3) / 1.5))
+    hero_h = rect.height() * (1.11 + .07 * wide + (.18 + .31 * wide) * camera)
+    hero_w = hero_h * hero.width() / hero.height()
+    center = rect.center() + QPointF(rect.width() * drift_x, rect.height() * drift_y)
+    target = QRectF(center.x() - hero_w / 2, center.y() - hero_h * focus_y, hero_w, hero_h)
+    if name in ACTION_REELS:
+        painter.fillPath(clip, QColor(4, 7, 15, 70))
+        paint_action_reel(painter, rect, name, progress)
+        painter.restore()
+        return True
+    if name != "Formula 1":
+        painter.drawPixmap(target, hero, QRectF(hero.rect()))
+
+    if name == "Formula 1":
+        paint_race_start(painter, rect, progress)
+
+    # A moving streak gives the reveal a light cue without covering the shot.
+    x = rect.left() + rect.width() * progress
+    glare = QLinearGradient(x - 38, 0, x + 38, 0)
+    light = QColor(accent)
+    light.setAlpha(78 if name == "Iron Man" else 50)
+    glare.setColorAt(0, Qt.GlobalColor.transparent)
+    glare.setColorAt(.5, light)
+    glare.setColorAt(1, Qt.GlobalColor.transparent)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+    painter.fillRect(rect, glare)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+    painter.restore()
+    return True
+
+
+def paint_theme_intro(painter, rect, clip, name, progress, accent):
+    """A short, one-shot reveal shared by the island and the launcher."""
+    if name == "None" or not 0 < progress < 1:
+        return
+    if name in CINEMATIC_THEMES and paint_cinematic_intro(painter, rect, clip, name, progress, accent):
+        return
+    painter.save()
+    painter.setClipPath(clip)
+    painter.fillPath(clip, QColor(9, 10, 18, round(190 * min(1, (1 - progress) * 4))))
+    painter.setOpacity(min(1.0, progress * 8, (1 - progress) * 5))
+    paint_theme_signature(painter, rect, clip, name, progress, accent)
+    center = rect.center()
+    unit = min(1.5, rect.height() / 44)
+    painter.translate(center)
+    painter.scale(unit, unit)
+    width = rect.width() / unit
+    if name == "Formula 1":
+        # Stage on the starting grid, then race the silhouette through the frame.
+        painter.setPen(Qt.PenStyle.NoPen)
+        if progress < 0.42:
+            for index in range(5):
+                painter.setBrush(QColor("#ff382d") if progress > index * 0.062 else QColor("#4a191d"))
+                painter.drawEllipse(QPointF((index - 2) * 15, -12), 4, 4)
+        departure = max(0, (progress - .42) / .58)
+        painter.translate(-width * .19 + departure ** 1.6 * width * .80, 5)
+        painter.setPen(QPen(QColor("#ff7169"), 1.4))
+        for y in (-10, 0, 10):
+            painter.drawLine(QPointF(-26, y), QPointF(-32 - 48 * departure, y))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 145))
+        painter.drawEllipse(QRectF(-31, 8, 68, 8))
+        painter.rotate(-6)
+        for x in (-20, 14):
+            for y in (-8, 8):
+                painter.setBrush(material("#5b6170", "#090a10", y - 4, y + 5))
+                painter.drawRoundedRect(QRectF(x - 6, y - 4, 12, 9), 2, 2)
+                painter.setBrush(QColor("#aaaeba"))
+                painter.drawEllipse(QPointF(x, y), 2, 1.6)
+        body = QPainterPath()
+        body.moveTo(-28, -5)
+        body.cubicTo(-17, -8, -15, -10, -2, -8)
+        body.cubicTo(9, -7, 11, -2, 30, -2)
+        body.lineTo(30, 2)
+        body.cubicTo(10, 2, 8, 7, -3, 8)
+        body.cubicTo(-18, 9, -22, 5, -28, 5)
+        body.closeSubpath()
+        painter.setBrush(material("#ff7f6a", "#700a16", -9, 9))
+        painter.drawPath(body)
+        painter.setBrush(material("#ff4936", "#8d142a", -11, 10))
+        painter.drawRoundedRect(QRectF(-29, -10, 5, 20), 1.5, 1.5)
+        painter.drawRoundedRect(QRectF(23, -10, 5, 20), 1.5, 1.5)
+        painter.setBrush(QColor("#221924"))
+        painter.drawEllipse(QPointF(-7, 0), 7, 4)
+        painter.setBrush(material("#fff0bb", "#b4874c", -3, 3))
+        painter.drawEllipse(QPointF(-7, 0), 3.2, 2.6)
+        painter.setPen(QPen(QColor("#ffc9b2"), 1))
+        painter.drawLine(QPointF(2, -3), QPointF(20, -1))
+    elif name in COMIC_THEMES:
+        paint_comic_motif(painter, name, progress, accent)
+    elif name == "Anime":
+        painter.rotate(-12)
+        sweep = (progress - .5) * width * 1.3
+        glow_at(painter, QPointF(sweep, 6), 22, "#91e9ff")
+        for index in range(8):
+            y = index * 3 - 4
+            painter.setPen(QPen(QColor(114, 210, 255, 28 + index * 15), 1.2))
+            painter.drawLine(QPointF(sweep - 100 + index * 8, y), QPointF(sweep - index * 5, 6))
+        painter.setPen(QPen(QColor("#d9faff"), 1.6))
+        painter.drawLine(QPointF(sweep - 66, 7), QPointF(sweep, 6))
+        painter.setPen(Qt.PenStyle.NoPen)
+        for x, y, size in ((sweep, 6, 13), (sweep - 28, -7, 6), (sweep + 25, -9, 8)):
+            painter.setBrush(QColor("#ffe6f9"))
+            star = QPainterPath()
+            for i in range(8):
+                angle = i * math.pi / 4
+                r = size if i % 2 == 0 else size * .24
+                pt = QPointF(x + math.cos(angle) * r, y + math.sin(angle) * r)
+                (star.moveTo if i == 0 else star.lineTo)(pt)
+            star.closeSubpath()
+            painter.drawPath(star)
+    else:
+        # The theme's own visual signature leads the reveal; its icon identifies the theme.
+        import qtawesome as qta
+        icon = qta.icon(THEME_PROFILES[name]["icon"], color=accent.name()).pixmap(26, 26)
+        painter.drawPixmap(QPointF(-13, -13 + (1 - progress) * 8), icon)
+    painter.restore()
+
+
+
+COMIC_THEMES = frozenset(("Doctor Strange", "Robin", "Spider-Man", "Iron Man", "Joker", "Batman"))
+
+
+def paint_comic_motif(painter, name, phase, accent):
+    secondary = QColor(THEME_PROFILES[name]["secondary"])
+    wave = math.sin(phase * math.tau)
+    painter.setPen(QPen(accent, 1.3))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    if name == "Doctor Strange":
+        for index, x in enumerate((-55, -17, 21)):
+            painter.save()
+            painter.translate(x + wave * 9, 0)
+            painter.shear(-.2, 0)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#4b2031"))
+            painter.drawRoundedRect(QRectF(2, -10, 34, 26), 2, 2)
+            painter.setPen(QPen(QColor("#fff3e1"), 1.2))
+            painter.setBrush(material("#ffe5a1" if index == 1 else "#ffadb7",
+                                      "#b95a36" if index == 1 else "#a7193a", -13, 13))
+            painter.drawRoundedRect(QRectF(0, -13, 33, 26), 2, 2)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#411021"))
+            for col in range(4):
+                for row in range(3):
+                    painter.drawEllipse(QPointF(5 + col * 7, -8 + row * 8), 1.6, 1.6)
+            painter.restore()
+    elif name in ("Robin", "Batman"):
+        dark = QColor("#111a2a" if name == "Robin" else "#14161c")
+        glow_at(painter, QPointF(-46, -10), 22, "#769aba" if name == "Robin" else "#9c7b40")
+        for depth, spacing in ((0, 15), (1, 12)):
+            for index, x in enumerate(range(-85, 87, spacing)):
+                x += wave * (2 if depth else 8)
+                height = 6 + (index * 7 % 17) + (3 if depth else 0)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(material("#354d66" if depth else "#28384c", "#111825", 17-height, 17))
+                painter.drawRect(QRectF(x, 17-height, spacing-2, height))
+                painter.setBrush(QColor("#090e19"))
+                painter.drawRect(QRectF(x+spacing-5, 17-height, 3, height))
+                if depth:
+                    painter.setBrush(secondary)
+                    for y in range(round(21-height), 15, 5):
+                        if (index+y) % 4:
+                            painter.drawRect(QRectF(x+2, y, 2, 1.4))
+        beam = QPainterPath()
+        beam.moveTo(0, 13)
+        beam.lineTo(wave * 45 - 17, -20)
+        beam.lineTo(wave * 45 + 17, -20)
+        beam.closeSubpath()
+        glow = QColor(accent)
+        glow.setAlpha(113)
+        light = QLinearGradient(0, 13, wave * 45, -20)
+        light.setColorAt(0, glow)
+        glow.setAlpha(22)
+        light.setColorAt(1, glow)
+        painter.fillPath(beam, QBrush(light))
+        painter.setBrush(secondary)
+        if name == "Batman":
+            painter.drawEllipse(QPointF(-46, -9), 8, 8)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(dark)
+            painter.drawEllipse(QPointF(-42, -12), 7, 7)
+        else:
+            painter.drawRoundedRect(QRectF(wave * 45 - 12, -18, 24, 6), 3, 3)
+    elif name == "Spider-Man":
+        pivot = QPointF(-15, -28)
+        target = QPointF(wave * 49, 7)
+        painter.setPen(QPen(secondary, 1.2))
+        for x in range(-64, 66, 16):
+            painter.drawLine(pivot, QPointF(x, 18))
+        for radius in (18, 31, 45):
+            painter.drawArc(QRectF(pivot.x()-radius, pivot.y()-radius, radius*2, radius*2), 195*16, 145*16)
+        painter.setPen(QPen(QColor("#f2f6ff"), 1.6))
+        painter.drawLine(pivot, target)
+        painter.setPen(Qt.PenStyle.NoPen)
+        glow_at(painter, target, 18, QColor(90, 151, 255, 115))
+        painter.setBrush(material("#ff9a98", "#7f101f", target.y()-10, target.y()+11))
+        painter.drawEllipse(target, 9, 11)
+        painter.setPen(QPen(QColor("#44121e"), 0.8))
+        painter.drawArc(QRectF(target.x()-7,target.y()-8,14,15),20*16,130*16)
+        painter.drawLine(target + QPointF(0,-10),target + QPointF(0,10))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#f1f5ff"))
+        painter.drawEllipse(target + QPointF(-3.7, 0), 2, 3)
+        painter.drawEllipse(target + QPointF(3.7, 0), 2, 3)
+    elif name == "Iron Man":
+        glow_at(painter, QPointF(0,0), 26, QColor("#64ceff"))
+        painter.setBrush(material("#9c7d5a", "#25212d", -20, 20))
+        painter.setPen(QPen(QColor("#40221f"), 1.4))
+        painter.drawEllipse(QPointF(0,0), 19, 18)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for index, radius in enumerate((8, 13, 18)):
+            painter.setPen(QPen(secondary if index % 2 else QColor("#baf5ff"), 2))
+            painter.drawArc(QRectF(-radius,-radius,radius*2,radius*2), round(phase*5760)+index*1100, 4000)
+        core = QPainterPath()
+        core.moveTo(0,-6)
+        core.lineTo(6,4)
+        core.lineTo(-6,4)
+        core.closeSubpath()
+        painter.fillPath(core,QColor("#e1faff"))
+        painter.setPen(QPen(accent, 1.7))
+        for side in (-1,1):
+            painter.drawLine(QPointF(side*23,0),QPointF(side*(40+wave*12),0))
+    else:
+        for index in range(3):
+            painter.save()
+            painter.translate((index-1)*31 + wave*9, wave*(index-1)*5)
+            painter.rotate((index-1)*23 + wave*31)
+            painter.setPen(QPen(accent, 1.5))
+            painter.scale(max(.35, abs(math.cos(phase * math.pi + index * .28))), 1)
+            painter.setBrush(QColor("#150f22"))
+            painter.drawRoundedRect(QRectF(-8,-12,21,28),3,3)
+            painter.setBrush(material("#f1d9ff", "#69329c", -14, 14))
+            painter.drawRoundedRect(QRectF(-10,-14,20,28),3,3)
+            painter.rotate(45)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(secondary)
+            painter.drawRect(QRectF(-4,-4,8,8))
+            painter.restore()

@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
 )
 
 from app_icon import get_app_icon
+from power_view import PowerSample
 from preferences import PROFILE, PREFERENCES, is_autostart_enabled, read_json, save_preferences, set_autostart_enabled
 from theme_fx import build_notch_path, paint_music_effect, paint_theme_signature
 from themes import THEME_PROFILES, THEMES, lyric_text_color, resolve_theme_name
@@ -125,12 +126,11 @@ class IslandPreview(QWidget):
     def __init__(self):
         super().__init__()
         self.setFixedHeight(140)
-        self.theme_name = "Obsidian"
-        self.surface = QColor("#0e1016")
-        self.accent = QColor("#60a5fa")
+        self.theme_name = "None"
+        self.surface, self.accent = map(QColor, THEMES["None"])
         self.shape = "Default"
         self.effect = "Theme Signature"
-        self.animated = True
+        self.animated = False
         self._progress = 1.0
         self._phase = 0.0
         self.motion = QPropertyAnimation(self, b"progress")
@@ -157,8 +157,10 @@ class IslandPreview(QWidget):
     def apply(self, theme_name, surface, accent, shape, effect="Theme Signature", animate=True):
         self.theme_name = resolve_theme_name(theme_name)
         self.surface, self.accent = QColor(surface), QColor(accent)
-        self.shape = shape
-        self.effect = effect
+        plain = self.theme_name == "None"
+        self.shape = "Default" if plain else shape
+        self.effect = "Off" if plain else effect
+        animate = animate and self.theme_name != "None"
         self.animated = animate
         self.motion.stop()
         self.progress = 1.0
@@ -181,11 +183,13 @@ class IslandPreview(QWidget):
         painter.setBrush(backdrop)
         painter.drawRoundedRect(bounds, 12, 12)
 
-        orb = QRadialGradient(bounds.center().x(), bounds.top() + 36, bounds.width() * 0.44)
-        orb.setColorAt(0.0, QColor(self.accent.red(), self.accent.green(), self.accent.blue(), 42))
-        orb.setColorAt(1.0, Qt.GlobalColor.transparent)
-        painter.setBrush(orb)
-        painter.drawRoundedRect(bounds, 12, 12)
+        plain = self.theme_name == "None"
+        if not plain:
+            orb = QRadialGradient(bounds.center().x(), bounds.top() + 36, bounds.width() * 0.44)
+            orb.setColorAt(0.0, QColor(self.accent.red(), self.accent.green(), self.accent.blue(), 42))
+            orb.setColorAt(1.0, Qt.GlobalColor.transparent)
+            painter.setBrush(orb)
+            painter.drawRoundedRect(bounds, 12, 12)
 
         width = min(bounds.width() - 40, 310 + self.progress * 70)
         height = 68
@@ -198,7 +202,7 @@ class IslandPreview(QWidget):
         if not notch:
             clip.addRoundedRect(body, radius, radius)
 
-        if not notch:
+        if not notch and not plain:
             for i in range(4):
                 painter.setBrush(QColor(0, 0, 0, 22 - i * 4))
                 painter.drawRoundedRect(body.adjusted(-i, 2, i, 3 + i), radius + i, radius + i)
@@ -228,7 +232,7 @@ class IslandPreview(QWidget):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QBrush(rim), 1.3))
             painter.drawPath(clip)
-        elif self.effect != "Neon Border":
+        elif not plain and self.effect != "Neon Border":
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.setPen(QPen(QColor(self.accent.red(), self.accent.green(), self.accent.blue(), 110), 1.15))
             painter.drawPath(clip)
@@ -407,7 +411,7 @@ class Settings(QWidget):
         self.inputs = {}
         self.theme_pills = {}
         self.accent = self.active.get("custom_accent", "")
-        self.selected_theme = resolve_theme_name(self.active.get("theme", "Obsidian"))
+        self.selected_theme = resolve_theme_name(self.active.get("theme"))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
@@ -553,6 +557,25 @@ class Settings(QWidget):
             launcher, "Show Charging %", "Display battery percentage on idle pill & power events",
             self.active.get("show_charging_percent", True),
         )
+        power_row, power_controls = self._setting_row("Battery preview", "Set a sample level and preview each power event")
+        self.power_level = QSpinBox()
+        self.power_level.setRange(0, 100)
+        self.power_level.setSuffix("%")
+        self.power_level.setValue(78)
+        self.power_level.setAccessibleName("Preview battery percentage")
+        power_controls.addWidget(self.power_level)
+        for name, plugged in (("Plug in", True), ("Unplug", False)):
+            button = QPushButton(name)
+            button.clicked.connect(lambda _, connected=plugged: self.preview_power(connected))
+            power_controls.addWidget(button)
+        launcher.addWidget(power_row)
+        self.power_sample = PowerSample()
+        self.power_sample.setFixedWidth(310)
+        launcher.addWidget(self.power_sample, alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.power_level.valueChanged.connect(self.update_power_preview)
+        self.inputs["show_charging_percent"].toggled.connect(self.update_power_preview)
+        self.update_power_preview()
+
         self.autostart_check = self._row_toggle(
             launcher, "Start with Windows", "Launch HM-Bar automatically when you sign in",
             is_autostart_enabled(self.active.get("start_with_windows", False)),
@@ -644,7 +667,7 @@ class Settings(QWidget):
             return
         self.stack.setCurrentIndex(index)
         motion = self.inputs.get("panel_motion")
-        if not animate or (motion and motion.currentText() == "Reduced"):
+        if not animate or self.selected_theme == "None" or (motion and motion.currentText() == "Reduced"):
             return
         page = self.stack.widget(index)
         effect = page.graphicsEffect()
@@ -709,14 +732,21 @@ class Settings(QWidget):
                 ctrl.setValue(value)
             else:
                 ctrl.setCurrentText(value)
-        self.selected_theme = "Obsidian"
+        self.selected_theme = "None"
         self.set_accent("")
         self.status.setStyleSheet("color: #f6d38d; font-weight: 600;")
         self.status.setText("Defaults restored · Click Save changes.")
 
+    def update_power_preview(self):
+        self.power_sample.configure(self.power_level.value(), self.inputs["show_charging_percent"].isChecked())
+
+    def preview_power(self, plugged):
+        animate = self.selected_theme != "None" and self.inputs["panel_motion"].currentText() != "Reduced"
+        self.power_sample.play(plugged, animate)
+
     def update_preview(self):
         surface, accent = THEMES[self.selected_theme]
-        effective_accent = self.accent or accent or "#00E5FF"
+        effective_accent = accent if self.selected_theme == "None" else self.accent or accent or "#00E5FF"
         for name, pill in self.theme_pills.items():
             info = THEME_PROFILES[name]
             pill_accent = info["accent"] or "#00E5FF"
@@ -732,6 +762,8 @@ class Settings(QWidget):
                 )
         if hasattr(self, "accent_swatch"):
             self.accent_swatch.setStyleSheet(f"background: {effective_accent}; border: 1px solid rgba(240,246,252,110); border-radius: 10px;")
+        if hasattr(self, "power_sample"):
+            self.power_sample.set_neutral(self.selected_theme == "None")
         self.preview.apply(
             self.selected_theme,
             surface,

@@ -2,9 +2,7 @@ import asyncio
 import base64
 import datetime
 import io
-import re
 import time
-import requests
 from PIL import Image
 from PyQt6.QtCore import QThread, pyqtSignal
 from winsdk.windows.media.control import (
@@ -15,18 +13,6 @@ from winsdk.windows.security.cryptography import CryptographicBuffer
 from winsdk.windows.storage.streams import DataReader
 
 from media_seek import TrackTimeline
-
-LRCLIB_HEADERS = {
-    "User-Agent": "HM-Bar/1.1.0 (https://github.com/abdullah120230053-star/HM-Bar)"
-}
-
-
-def _clean_query_part(text: str) -> str:
-    cleaned = text.replace("\u2019", "'").replace("\u2018", "'")
-    cleaned = re.sub(r"\s*[\(\[].*?(feat\.|ft\.|remaster|version|edit|live|mono|stereo|deluxe|audio|video|from ).*?[\)\]]", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\s*[-–—]\s*(remaster|single|live|acoustic|radio edit|feat\.|topic).*$", "", cleaned, flags=re.IGNORECASE)
-    return " ".join(cleaned.split()).strip()
-
 
 class MediaMonitor(QThread):
     media_updated = pyqtSignal(str, str, str, str)
@@ -72,8 +58,8 @@ class MediaMonitor(QThread):
             if time.monotonic() >= next_refresh:
                 self.select_session()
                 await self.update_media_info()
-                self.ensure_lyrics()
                 self.publish_timeline()
+                self.ensure_lyrics()
                 next_refresh = time.monotonic() + 1
             await self.check_lyric_sync()
             await asyncio.sleep(0.08 if self.lyrics else 0.25)
@@ -91,31 +77,11 @@ class MediaMonitor(QThread):
         try:
             snapshot = await self.loop.run_in_executor(None, self.get_timeline, self.current_session)
             if snapshot is not None:
-                pos_sec = snapshot.position_ms / 1000.0
+                pos_sec = (snapshot.position_ms - snapshot.start_ms) / 1000
             else:
-                timeline = await self.loop.run_in_executor(None, self.get_safe_timeline)
-                if not timeline:
-                    return
-                pos_base = timeline.position.total_seconds()
-                last_updated = timeline.last_updated_time
-                now = datetime.datetime.now(datetime.timezone.utc)
-                delta = (now - last_updated).total_seconds()
-                if not 0.0 <= delta <= 600.0:
-                    delta = 0.0
-                pos_sec = max(0.0, pos_base + (delta if self.last_state == "Playing" else 0.0))
+                return
 
-            current_line = ""
-            for ts, text in self.lyrics:
-                if pos_sec >= ts:
-                    current_line = text
-                else:
-                    break
-            if not current_line and self.lyrics:
-                # Before the first timestamped verse, show the first non-empty line if within 3s of start
-                first_ts, first_text = next(((t, txt) for t, txt in self.lyrics if txt), (None, ""))
-                if first_ts is not None and first_ts <= 4.0:
-                    current_line = first_text
-
+            current_line = next((text for stamp, text in reversed(self.lyrics) if stamp <= pos_sec), "")
             if current_line != self.last_lyric_sent:
                 self.last_lyric_sent = current_line
                 self.lyrics_updated.emit(current_line)
@@ -339,141 +305,23 @@ class MediaMonitor(QThread):
             self.lyric_track = None
             return
         track = (self.source_id, self.current_artist, self.current_title)
-        if track != self.lyric_track:
+        timeline = self.published_timeline
+        if track != self.lyric_track and timeline and timeline.track_id == self.track_id:
             self.lyric_track = track
-            duration_sec = 0.0
-            if self.published_timeline:
-                duration_sec = max(0.0, (self.published_timeline.end_ms - self.published_timeline.start_ms) / 1000.0)
-            asyncio.create_task(self.fetch_lyrics(track, duration_sec))
+            duration = (timeline.end_ms - timeline.start_ms) / 1000
+            asyncio.create_task(self.fetch_lyrics(track, duration, self.track_id))
 
-    async def fetch_lyrics(self, track, duration_sec: float = 0.0):
+    async def fetch_lyrics(self, track, duration_sec, track_id):
+        from synced_lyrics import fetch_synced_lyrics
+
         _, artist, title = track
-        if not title:
-            return
-        clean_title = _clean_query_part(title)
-        clean_artist = _clean_query_part(artist.split(",")[0].strip()) if artist else ""
-
-        def pick_best(records):
-            if not isinstance(records, list):
-                return None, None
-            t_low = clean_title.lower()
-            a_low = clean_artist.lower()
-            scored = []
-            for rec in records:
-                if not isinstance(rec, dict):
-                    continue
-                lrc = rec.get("syncedLyrics") or ""
-                plain = rec.get("plainLyrics") or ""
-                if not lrc and not plain:
-                    continue
-                r_title = (rec.get("trackName") or "").lower()
-                r_artist = (rec.get("artistName") or "").lower()
-                score = (
-                    bool(lrc),
-                    t_low in r_title or r_title in t_low,
-                    bool(a_low) and (a_low in r_artist or r_artist in a_low),
-                    -abs(len(r_title) - len(t_low)),
-                )
-                scored.append((score, lrc, plain))
-            if not scored:
-                return None, None
-            _, lrc, plain = max(scored, key=lambda item: item[0])
-            return lrc, plain
-
-        def do_fetch():
-            plain_fallback = None
-            try:
-                if artist:
-                    resp = requests.get(
-                        "https://lrclib.net/api/get",
-                        params={"artist_name": artist, "track_name": title},
-                        headers=LRCLIB_HEADERS,
-                        timeout=5,
-                    )
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        if data.get("syncedLyrics"):
-                            return self.parse_lrc(data["syncedLyrics"])
-                        plain_fallback = data.get("plainLyrics") or plain_fallback
-
-                search_queries = []
-                if clean_artist:
-                    search_queries.append({"artist_name": clean_artist, "track_name": clean_title})
-                    search_queries.append({"q": f"{clean_artist} {clean_title}"})
-                search_queries.append({"q": clean_title})
-                if " - " in clean_title:
-                    search_queries.append({"q": clean_title.split(" - ", 1)[0].strip()})
-
-                for params in search_queries:
-                    resp = requests.get(
-                        "https://lrclib.net/api/search",
-                        params=params,
-                        headers=LRCLIB_HEADERS,
-                        timeout=6,
-                    )
-                    if resp.status_code == 200:
-                        lrc, plain = pick_best(resp.json())
-                        if lrc:
-                            return self.parse_lrc(lrc)
-                        if plain and not plain_fallback:
-                            plain_fallback = plain
-
-                if plain_fallback:
-                    return self.distribute_plain_lyrics(plain_fallback, duration_sec)
-                if clean_artist and clean_title:
-                    a_enc = requests.utils.quote(clean_artist, safe="")
-                    t_enc = requests.utils.quote(clean_title, safe="")
-                    ovh = requests.get(
-                        f"https://api.lyrics.ovh/v1/{a_enc}/{t_enc}",
-                        headers=LRCLIB_HEADERS,
-                        timeout=4,
-                    )
-                    if ovh.status_code == 200:
-                        raw_plain = (ovh.json() or {}).get("lyrics") or ""
-                        if raw_plain:
-                            return self.distribute_plain_lyrics(raw_plain, duration_sec)
-                return []
-            except Exception as e:
-                print(f"Lyric fetch error: {e}")
-                return []
-
-        loop = self.loop or asyncio.get_running_loop()
-        lyrics = await loop.run_in_executor(None, do_fetch)
-        if lyrics and self.lyrics_enabled and self.lyric_track == track:
+        lyrics = await asyncio.get_running_loop().run_in_executor(
+            None, fetch_synced_lyrics, artist, title, duration_sec
+        )
+        if lyrics and self.lyrics_enabled and self.lyric_track == track and self.track_id == track_id:
             self.lyrics = lyrics
             self.last_lyric_sent = ""
             await self.check_lyric_sync()
-
-    def distribute_plain_lyrics(self, plain_text: str, duration_sec: float):
-        lines = [
-            line.strip() for line in plain_text.splitlines()
-            if line.strip() and not re.fullmatch(r"[\[\(].{1,32}[\]\)]", line.strip())
-        ]
-        if not lines:
-            return []
-        total = duration_sec if duration_sec > 15 else max(len(lines) * 3.8, 60.0)
-        weights = [max(10, len(line)) for line in lines]
-        weight_sum = sum(weights)
-        usable = total * 0.90
-        result = []
-        cursor = 0.0
-        for line, w in zip(lines, weights):
-            result.append((round(cursor, 2), line))
-            cursor += max(1.8, usable * (w / weight_sum))
-        return result
-
-    def parse_lrc(self, lrc_text):
-        lyrics = []
-        for line in lrc_text.splitlines():
-            matches = list(re.finditer(r"\[(\d+):(\d+(?:\.\d+)?)\]", line))
-            if not matches:
-                continue
-            text = line[matches[-1].end():].strip()
-            for match in matches:
-                m, s = match.groups()
-                timestamp = int(m) * 60 + float(s)
-                lyrics.append((timestamp, text))
-        return sorted(lyrics, key=lambda x: x[0])
 
     def toggle_play_pause(self):
         if self.current_session and self.loop:

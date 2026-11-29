@@ -67,6 +67,9 @@ $vSetup = New-VersionFile "HM-Bar-Setup" "HM-Bar Setup Installer" "HM-Bar-Setup.
     --exclude-module PyQt6.QtOpenGL --exclude-module PyQt6.QtOpenGLWidgets `
     --hidden-import winsdk.windows.ui.notifications.management `
     --hidden-import settings_app --hidden-import island_panels --hidden-import PyQt6.QtNetwork `
+    --add-data "$root\assets\cinematic-themes.png;assets" `
+    --add-data "$root\assets\character-reels.png;assets" `
+    --add-data "$root\assets\portraits;assets/portraits" `
     --add-data "$cfg;." `
     --add-data "$ico;assets" "$root\main.py"
 if ($LASTEXITCODE -ne 0) { throw "Island spec failed ($LASTEXITCODE)." }

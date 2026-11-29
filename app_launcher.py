@@ -1,8 +1,59 @@
-from PyQt6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QSize, Qt
+from PyQt6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRectF, QSize, QVariantAnimation, Qt
 from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 import qtawesome as qta
 
 from themes import theme_tokens
+from PyQt6.QtGui import QColor, QPainter, QPainterPath
+from theme_fx import build_notch_path, intro_duration, paint_theme_intro
+
+
+class ThemeReel(QWidget):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.island_shape = None
+        self.motion = QVariantAnimation(self)
+        self.motion.setStartValue(0.0)
+        self.motion.setEndValue(1.0)
+        self.motion.valueChanged.connect(lambda _: self.update())
+        self.motion.finished.connect(self.hide)
+        self.hide()
+
+    def play(self, name, accent):
+        self.name, self.accent = name, QColor(accent)
+        self.motion.stop()
+        self.motion.setDuration(intro_duration(name))
+        if self.island_shape is None:
+            self.setGeometry(self.parentWidget().rect())
+        self.raise_()
+        self.show()
+        self.motion.start()
+
+    def fit_island(self, rect, radius, notch):
+        # Notch shoulders sit outside the content rectangle.
+        pad = 26 if notch else 0
+        bounds = rect.adjusted(-pad, 0, pad, 0).toAlignedRect()
+        self.setGeometry(bounds)
+        self.island_shape = (rect.translated(-bounds.x(), -bounds.y()), radius, notch)
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        clip = QPainterPath()
+        phase = self.motion.currentValue()
+        if self.island_shape:
+            rect, radius, notch = self.island_shape
+            if notch:
+                clip = build_notch_path(rect, radius)
+            else:
+                clip.addRoundedRect(rect, radius, radius)
+            fade = min(1.0, phase * 12, (1 - phase) * 6)
+            painter.fillPath(clip, QColor(8, 10, 17, round(255 * fade)))
+        else:
+            rect = QRectF(self.rect()).adjusted(2, 2, -2, -2)
+            clip.addRoundedRect(rect, 20, 20)
+        paint_theme_intro(painter, rect, clip, self.name, phase, self.accent)
 
 
 class AppLauncher(QWidget):
@@ -40,6 +91,7 @@ class AppLauncher(QWidget):
         layout.addLayout(self.grid)
 
         self.tiles = []
+        self.tile_icons = []
         self._columns = 4 if len(entries) >= 12 else 3
         for index, (name, icon, color, action) in enumerate(entries):
             display_name = name.replace("&", "&&")
@@ -51,13 +103,15 @@ class AppLauncher(QWidget):
             tile.clicked.connect(lambda _, callback=action: self.run(callback))
             self.grid.addWidget(tile, index // self._columns, index % self._columns)
             self.tiles.append((tile, action))
+            self.tile_icons.append((icon, color))
 
         self.empty_label = QLabel("No matching apps or panels.", objectName="LauncherEmpty")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.hide()
         layout.addWidget(self.empty_label)
 
-        self.apply_theme("#101116", "#8bb6ff")
+        self.intro = ThemeReel(self.surface)
+        self.apply_theme("#0b0b0b", "#d0d0d0")
 
         self.fade = QPropertyAnimation(self, b"windowOpacity")
         self.fade.setDuration(210)
@@ -66,7 +120,10 @@ class AppLauncher(QWidget):
         self.slide.setDuration(280)
         self.slide.setEasingCurve(QEasingCurve.Type.OutBack)
 
-    def apply_theme(self, surface_hex: str, accent_hex: str):
+    def apply_theme(self, surface_hex: str, accent_hex: str, theme="None"):
+        self.theme, self.accent = theme, accent_hex
+        for (tile, _), (icon, color) in zip(self.tiles, self.tile_icons):
+            tile.setIcon(qta.icon(icon, color=accent_hex if theme == "None" else color))
         t = theme_tokens(surface_hex, accent_hex)
         self.setStyleSheet(f"""
             #LauncherSurface {{
@@ -150,6 +207,9 @@ class AppLauncher(QWidget):
 
     def open_below(self, anchor, screen, animated=True):
         self.search.clear()
+        self.intro.motion.stop()
+        self.intro.hide()
+        animated = animated and self.theme != "None"
         self.adjustSize()
         x = min(max(anchor.center().x() - self.width() // 2, screen.left() + 8),
                 max(screen.left() + 8, screen.right() - self.width() - 7))
@@ -164,6 +224,7 @@ class AppLauncher(QWidget):
         self.show()
         self.search.setFocus()
         if animated:
+            self.intro.play(self.theme, self.accent)
             self.slide.setStartValue(self.pos())
             self.slide.setEndValue(end)
             self.slide.start()

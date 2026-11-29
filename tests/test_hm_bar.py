@@ -20,9 +20,9 @@ from PyQt6.QtWidgets import QApplication
 app = QApplication.instance() or QApplication([])
 
 from main import DynamicIsland
-from media_monitor import MediaMonitor, _clean_query_part
+from synced_lyrics import matching_lyrics, parse_lrc
 from settings_app import Settings
-from theme_fx import build_notch_path, paint_music_effect, paint_theme_signature
+from theme_fx import build_notch_path, paint_music_effect, paint_theme_intro, paint_theme_signature
 from themes import THEME_PROFILES, lyric_text_color, resolve_theme_name
 from visibility_hotkey import VisibilityHotkey
 import build_meta
@@ -54,12 +54,12 @@ class HMBarSuiteTests(unittest.TestCase):
             unused = [(n, ln) for n, ln in imported.items() if n not in used]
             self.assertEqual(unused, [], f"Unused imports in {p.name}: {unused}")
 
-    def test_all_14_themes_contrast_and_painting(self):
-        self.assertEqual(len(THEME_PROFILES), 14)
+    def test_themes_contrast_and_painting(self):
+        self.assertEqual(len(THEME_PROFILES), 20)
         self.assertEqual(resolve_theme_name("Ember"), "Solar Flare")
         self.assertEqual(resolve_theme_name("Orchid"), "Cyberpunk")
         self.assertEqual(resolve_theme_name("None"), "None")
-        self.assertEqual(resolve_theme_name("unknown"), "Obsidian")
+        self.assertEqual(resolve_theme_name("unknown"), "None")
 
         rect = QRectF(0, 0, 400, 68)
         clip = build_notch_path(rect, 18.0)
@@ -68,20 +68,27 @@ class HMBarSuiteTests(unittest.TestCase):
         for name, info in THEME_PROFILES.items():
             c = lyric_text_color(info["accent"] or "#000000")
             self.assertGreaterEqual(c.lightness(), 200, f"Lyric color too dark for {name}: {c.name()}")
-            paint_theme_signature(painter, rect, clip, name, 0.42, QColor(info["accent"] or "#60a5fa"))
+            accent = QColor(info["accent"] or "#60a5fa")
+            paint_theme_signature(painter, rect, clip, name, 0.42, accent)
+            for progress in (0.20, 0.62, 0.96):
+                paint_theme_intro(painter, rect, clip, name, progress, accent)
         for eff in ("Glow Sweep", "Fluid Blobs", "Neon Border"):
             paint_music_effect(painter, rect, clip, eff, 0.35, QColor("#e10600"))
         painter.end()
 
-    def test_lyrics_cleaning_parsing_and_weighted_distribution(self):
-        self.assertEqual(_clean_query_part("Song Name (feat. Artist) - Remastered"), "Song Name")
-        self.assertEqual(_clean_query_part("Track\u2019s Title - Topic"), "Track's Title")
-        mon = MediaMonitor()
-        parsed = mon.parse_lrc("[00:12.50]First line\n[00:05.00]Intro line")
-        self.assertEqual(parsed, [(5.0, "Intro line"), (12.5, "First line")])
-        dist = mon.distribute_plain_lyrics("[Chorus]\nShort\nLonger poetic line across the beat", 30.0)
-        self.assertEqual(len(dist), 2)
-        self.assertLess(dist[0][0], dist[1][0])
+    def test_synced_lyrics_preserve_offsets_and_blank_cues(self):
+        self.assertEqual(
+            parse_lrc("[offset:+500]\n[00:05.00][00:12.50]Verse\n[00:14.00]"),
+            [(4.5, "Verse"), (12.0, "Verse"), (13.5, "")],
+        )
+        choices = [
+            {"trackName": "Song", "artistName": "Other", "duration": 120, "syncedLyrics": "[00:01.00]Wrong"},
+            {"trackName": "Song", "artistName": "Artist", "duration": 130, "syncedLyrics": "[00:01.00]Wrong"},
+            {"trackName": "Song", "artistName": "Artist", "duration": 120, "plainLyrics": "Guess"},
+        ]
+        self.assertEqual(matching_lyrics(choices, "Artist", "Song", 120), [])
+        choices.append({"trackName": "Song", "artistName": "Artist", "duration": 120, "syncedLyrics": "[00:08.00]Right"})
+        self.assertEqual(matching_lyrics(choices, "Artist", "Song", 120), [(8.0, "Right")])
 
     def test_island_power_battery_and_hover_lyrics(self):
         with patch("main.MediaMonitor.start"):
@@ -91,14 +98,16 @@ class HMBarSuiteTests(unittest.TestCase):
                     island.preferences["show_charging_percent"] = True
                     island.trigger_power_anim("plug")
                     self.assertEqual(island.power_event_kind, "plug")
-                    self.assertIn("84%", island.status_text.text())
+                    self.assertEqual(island.battery_badge.percent, 84)
+                    self.assertFalse(island.battery_badge.isHidden())
                     island.cleanup_charging_anim()
                     island.trigger_power_anim("unplug")
                     self.assertEqual(island.power_event_kind, "unplug")
-                    self.assertIn("84%", island.status_text.text())
+                    self.assertEqual(island.battery_badge.percent, 84)
+                    self.assertFalse(island.battery_badge.isHidden())
                     island.preferences["show_charging_percent"] = False
                     lbl, _, _ = island._power_status_text()
-                    self.assertEqual(lbl, "Unplugged")
+                    self.assertEqual(lbl, "On battery")
                     island.cleanup_charging_anim()
 
                 island.current_state = "Hover"
@@ -120,7 +129,7 @@ class HMBarSuiteTests(unittest.TestCase):
             s.select_theme("Anime")
             self.assertEqual(s.selected_theme, "Anime")
             self.assertEqual(s.accent, "")
-            self.assertEqual(len(s.theme_pills), 14)
+            self.assertEqual(len(s.theme_pills), 20)
         finally:
             s.close()
 
