@@ -9,7 +9,16 @@ from PyQt6.QtGui import (
 )
 
 from themes import THEME_PROFILES, resolve_theme_name
-from character_reels import ACTION_REELS, CHARACTER_THEMES, paint_action_reel, paint_joker_deal
+from character_reels import (
+    ACTION_REELS,
+    CHARACTER_THEMES,
+    draw_3d_birdarang,
+    draw_3d_petal,
+    draw_3d_ring,
+    draw_card,
+    paint_action_reel,
+    paint_joker_deal,
+)
 
 
 def build_notch_path(rect: QRectF, radius: float, scoop_cap: float = 25.0) -> QPainterPath:
@@ -385,45 +394,54 @@ def paint_theme_signature(
     elif name == "Synthwave":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
         sun_x = rect.center().x() + math.sin(p * 0.5) * rect.width() * 0.08
-        sun_y = rect.bottom() - rect.height() * 0.22
-        sun_r = rect.width() * 0.34
-        sun = QRadialGradient(QPointF(sun_x, sun_y), sun_r)
-        sun.setColorAt(0.0, QColor(255, 183, 3, 118))
-        sun.setColorAt(0.5, QColor(255, 78, 205, 72))
+        sun_y = rect.top() + rect.height() * 0.54
+        sun_r = rect.height() * 0.42
+        sun = QRadialGradient(QPointF(sun_x, sun_y), sun_r * 1.9)
+        sun.setColorAt(0.0, QColor(255, 196, 20, 145))
+        sun.setColorAt(0.5, QColor(255, 78, 205, 82))
         sun.setColorAt(1.0, Qt.GlobalColor.transparent)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(sun)
         painter.drawRect(rect)
 
-        # Scrolling horizontal retro perspective grid in lower band
-        horizon_top = rect.top() + rect.height() * 0.62
-        for i in range(4):
-            prog = (phase * 1.45 + i * 0.25) % 1.0
+        # True 3D perspective converging retro-grid floor + scrolling depth lines
+        horizon_top = rect.top() + rect.height() * 0.56
+        cx = rect.center().x()
+        for col_i in range(-6, 7):
+            top_x = cx + col_i * rect.width() * 0.065
+            bot_x = cx + col_i * rect.width() * 0.22
+            painter.setPen(QPen(QColor(56, 189, 248, 88), 0.95))
+            painter.drawLine(QPointF(top_x, horizon_top), QPointF(bot_x, rect.bottom()))
+        for i in range(5):
+            prog = (phase * 1.55 + i * 0.20) % 1.0
             ly = horizon_top + (prog * prog) * (rect.bottom() - horizon_top)
-            painter.setPen(QPen(QColor(255, 78, 205, int(135 * prog)), 1.05))
+            painter.setPen(QPen(QColor(255, 78, 205, int(165 * prog)), 1.15))
             painter.drawLine(QPointF(rect.left(), ly), QPointF(rect.right(), ly))
 
     elif name == "Sakura":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        blush = QRadialGradient(QPointF(rect.left() + rect.width() * 0.3, rect.center().y()), rect.width() * 0.52)
-        blush.setColorAt(0.0, QColor(244, 114, 182, 54))
+        blush = QRadialGradient(QPointF(rect.left() + rect.width() * 0.3, rect.center().y()), rect.width() * 0.54)
+        blush.setColorAt(0.0, QColor(244, 114, 182, 68))
         blush.setColorAt(1.0, Qt.GlobalColor.transparent)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(blush)
         painter.drawRect(rect)
 
-        for i in range(11):
-            life = (phase * 0.85 + i * 0.091) % 1.0
-            px = rect.left() + ((rect.width() * (0.08 + i * 0.09) + life * rect.width() * 0.45) % rect.width())
-            py = rect.top() + life * rect.height() + 4.5 * math.sin(p * 2 + i)
-            alpha = int(210 * math.sin(life * math.pi))
-            scale = 1.0 if i % 2 == 0 else 0.72
-            painter.save()
-            painter.translate(px, py)
-            painter.rotate((phase * 360 + i * 42) % 360)
-            painter.setBrush(QColor(249, 168, 212, alpha))
-            painter.drawEllipse(QPointF(0, 0), 3.6 * scale, 2.0 * scale)
-            painter.restore()
+        for i in range(14):
+            life = (phase * 0.85 + i * 0.071) % 1.0
+            px = rect.left() + ((rect.width() * (0.06 + i * 0.08) + life * rect.width() * 0.48) % rect.width())
+            py = rect.top() + life * rect.height() + 5.0 * math.sin(p * 2 + i)
+            alpha = int(225 * math.sin(life * math.pi))
+            depth = 0.72 + 0.55 * ((i % 3) / 2.0)
+            draw_3d_petal(
+                painter,
+                QPointF(px, py),
+                7.2 * depth,
+                yaw=(phase * 360 + i * 48) % 360,
+                pitch=(phase * 240 + i * 37) % 360,
+                roll=(phase * 180 + i * 29) % 360,
+                color=QColor(249, 168, 212, alpha),
+            )
 
     elif name == "Thunder":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
@@ -461,36 +479,31 @@ def paint_theme_signature(
 
     elif name == "Galaxy":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
-        core = QRadialGradient(rect.center(), rect.width() * 0.45)
-        core.setColorAt(0.0, QColor(192, 132, 252, 82))
-        core.setColorAt(0.55, QColor(244, 114, 182, 42))
+        core = QRadialGradient(rect.center(), rect.width() * 0.48)
+        core.setColorAt(0.0, QColor(192, 132, 252, 92))
+        core.setColorAt(0.55, QColor(244, 114, 182, 48))
         core.setColorAt(1.0, Qt.GlobalColor.transparent)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(core)
         painter.drawRect(rect)
 
-        for rx_k, ry_k, tilt, col in (
-            (0.36, 0.28, -9.0 + 3.0 * math.sin(p), QColor(192, 132, 252, 56)),
-            (0.28, 0.22, 11.0 - 3.0 * math.cos(p), QColor(244, 114, 182, 46)),
-        ):
-            painter.save()
-            painter.translate(rect.center())
-            painter.rotate(tilt)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(col, 1.0))
-            painter.drawEllipse(QPointF(0, 0), rect.width() * rx_k, rect.height() * ry_k)
-            painter.restore()
+        # True 3D tilted rotating galactic orbital rings
+        draw_3d_ring(painter, rect.center(), rect.height() * 0.56, 26 + 12 * math.sin(p), 62, phase * 360, QColor(192, 132, 252, 115), width=1.2)
+        draw_3d_ring(painter, rect.center(), rect.height() * 0.42, -30, 56, -phase * 420, QColor(244, 114, 182, 95), width=1.1)
 
-        painter.setPen(Qt.PenStyle.NoPen)
-        for i in range(12):
-            angle = p * (1.2 if i % 2 == 0 else -0.9) + i * (2.0 * math.pi / 12)
-            rx = rect.width() * (0.18 + (i % 3) * 0.11)
-            ry = rect.height() * (0.24 + (i % 2) * 0.12)
-            ox = rect.center().x() + rx * math.cos(angle)
-            oy = rect.center().y() + ry * math.sin(angle)
-            col = QColor(216, 180, 254, 200) if i % 2 == 0 else QColor(249, 168, 212, 190)
-            painter.setBrush(col)
-            painter.drawEllipse(QPointF(ox, oy), 1.6, 1.6)
+        # 3D Starfield Warp flying radially toward the camera (z -> 0)
+        for i in range(22):
+            ang = i * 2.399 + p * 0.35
+            z = (phase * 1.15 + i * 0.045) % 1.0
+            r = (z * z) * rect.width() * 0.54
+            sx = rect.center().x() + math.cos(ang) * r
+            sy = rect.center().y() + math.sin(ang) * r * 0.45
+            prev_r = max(0.0, r - (4.0 + 14.0 * z))
+            px0 = rect.center().x() + math.cos(ang) * prev_r
+            py0 = rect.center().y() + math.sin(ang) * prev_r * 0.45
+            col = QColor(216, 180, 254, int(215 * z)) if i % 2 == 0 else QColor(249, 168, 212, int(205 * z))
+            painter.setPen(QPen(col, 0.8 + z * 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            painter.drawLine(QPointF(px0, py0), QPointF(sx, sy))
 
     elif name == "Anime":
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
@@ -849,24 +862,31 @@ def paint_comic_motif(painter, name, phase, accent):
     painter.setBrush(Qt.BrushStyle.NoBrush)
 
     if name == "Doctor Strange":
-        for index, x in enumerate((-55, -17, 21)):
-            painter.save()
-            painter.translate(x + wave * 9, 0)
-            painter.shear(-.2, 0)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#4b2031"))
-            painter.drawRoundedRect(QRectF(2, -10, 34, 26), 2, 2)
-            painter.setPen(QPen(QColor("#fff3e1"), 1.2))
-            painter.setBrush(material("#ffe5a1" if index == 1 else "#ffadb7",
-                                      "#b95a36" if index == 1 else "#a7193a", -13, 13))
-            painter.drawRoundedRect(QRectF(0, -13, 33, 26), 2, 2)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#411021"))
-            for col in range(4):
-                for row in range(3):
-                    painter.drawEllipse(QPointF(5 + col * 7, -8 + row * 8), 1.6, 1.6)
-            painter.restore()
-    elif name in ("Robin", "Batman"):
+        glow_at(painter, QPointF(0, 0), 34, QColor(249, 115, 22, 110))
+        draw_3d_ring(painter, QPointF(0, 0), 22, 32, 18, phase * 360, QColor("#fbbf24"), width=1.6, arc_frac=0.86)
+        draw_3d_ring(painter, QPointF(0, 0), 16, -24, 26, -phase * 480, QColor("#f97316"), width=1.4, arc_frac=0.82)
+        draw_3d_ring(painter, QPointF(0, 0), 10, 14, -18, phase * 600, QColor("#fef08a"), width=1.2, arc_frac=0.75)
+    elif name == "Iron Man":
+        glow_at(painter, QPointF(0, 0), 30, QColor(56, 189, 248, 125))
+        draw_3d_ring(painter, QPointF(0, 0), 21, 36 + wave * 14, 24, phase * 360, QColor("#00e5ff"), width=1.6, arc_frac=0.80)
+        draw_3d_ring(painter, QPointF(0, 0), 15, -42, -28, -phase * 480, QColor("#bae6fd"), width=1.4, arc_frac=0.76)
+        draw_3d_ring(painter, QPointF(0, 0), 9, 18, 52, phase * 540, QColor("#fbbf24"), width=1.2, arc_frac=0.72)
+        core = QPainterPath()
+        core.moveTo(0, -5)
+        core.lineTo(5, 3.5)
+        core.lineTo(-5, 3.5)
+        core.closeSubpath()
+        painter.fillPath(core, QColor("#e0f2fe"))
+    elif name == "Joker":
+        for index in range(3):
+            cx = (index - 1) * 34 + wave * 8
+            cy = math.sin(phase * math.tau + index) * 4
+            draw_card(painter, QPointF(cx, cy), 22, phase * 360 + index * 48, 22 * wave, (index - 1) * 18, index)
+    elif name == "Robin":
+        glow_at(painter, QPointF(wave * 24, 0), 28, QColor(16, 185, 129, 95))
+        draw_3d_birdarang(painter, QPointF(wave * 28, -2), 20, phase * 520, 22, phase * 360, QColor("#10b981"), QColor("#fde047"))
+        draw_3d_birdarang(painter, QPointF(-wave * 32, 4), 14, -phase * 460, -18, -phase * 320, QColor("#ef4444"), QColor("#fde047"))
+    elif name == "Batman":
         dark = QColor("#111a2a" if name == "Robin" else "#14161c")
         glow_at(painter, QPointF(-46, -10), 22, "#769aba" if name == "Robin" else "#9c7b40")
         for depth, spacing in ((0, 15), (1, 12)):
@@ -924,37 +944,3 @@ def paint_comic_motif(painter, name, phase, accent):
         painter.setBrush(QColor("#f1f5ff"))
         painter.drawEllipse(target + QPointF(-3.7, 0), 2, 3)
         painter.drawEllipse(target + QPointF(3.7, 0), 2, 3)
-    elif name == "Iron Man":
-        glow_at(painter, QPointF(0,0), 26, QColor("#64ceff"))
-        painter.setBrush(material("#9c7d5a", "#25212d", -20, 20))
-        painter.setPen(QPen(QColor("#40221f"), 1.4))
-        painter.drawEllipse(QPointF(0,0), 19, 18)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for index, radius in enumerate((8, 13, 18)):
-            painter.setPen(QPen(secondary if index % 2 else QColor("#baf5ff"), 2))
-            painter.drawArc(QRectF(-radius,-radius,radius*2,radius*2), round(phase*5760)+index*1100, 4000)
-        core = QPainterPath()
-        core.moveTo(0,-6)
-        core.lineTo(6,4)
-        core.lineTo(-6,4)
-        core.closeSubpath()
-        painter.fillPath(core,QColor("#e1faff"))
-        painter.setPen(QPen(accent, 1.7))
-        for side in (-1,1):
-            painter.drawLine(QPointF(side*23,0),QPointF(side*(40+wave*12),0))
-    else:
-        for index in range(3):
-            painter.save()
-            painter.translate((index-1)*31 + wave*9, wave*(index-1)*5)
-            painter.rotate((index-1)*23 + wave*31)
-            painter.setPen(QPen(accent, 1.5))
-            painter.scale(max(.35, abs(math.cos(phase * math.pi + index * .28))), 1)
-            painter.setBrush(QColor("#150f22"))
-            painter.drawRoundedRect(QRectF(-8,-12,21,28),3,3)
-            painter.setBrush(material("#f1d9ff", "#69329c", -14, 14))
-            painter.drawRoundedRect(QRectF(-10,-14,20,28),3,3)
-            painter.rotate(45)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(secondary)
-            painter.drawRect(QRectF(-4,-4,8,8))
-            painter.restore()

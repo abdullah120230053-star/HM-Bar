@@ -1,4 +1,4 @@
-"""Short character performances projected in perspective inside a themed scene."""
+"""Cinematic 3D perspective character, Anime sakuga, and Formula 1 reels for HM-Bar."""
 
 import math
 from functools import lru_cache
@@ -6,11 +6,22 @@ from pathlib import Path
 
 from PIL import Image
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QTransform
+from PyQt6.QtGui import (
+    QBrush,
+    QColor,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QPolygonF,
+    QRadialGradient,
+    QTransform,
+)
 
 
 CHARACTER_THEMES = ("Spider-Man", "Joker", "Batman", "Robin", "Doctor Strange", "Iron Man")
-ACTION_REELS = ("Spider-Man", "Batman", "Robin", "Iron Man", "Doctor Strange")
+ACTION_REELS = ("Spider-Man", "Batman", "Robin", "Iron Man", "Doctor Strange", "Anime", "Formula 1")
 
 
 @lru_cache(maxsize=6)
@@ -31,58 +42,11 @@ def character_texture(name):
     return atlas.copy(left + x0, top + y0, x1 - x0, y1 - y0)
 
 
-
 @lru_cache(maxsize=1)
 def batman_texture():
     path = Path(__file__).resolve().parent / "assets" / "portraits" / "character-action-sheet.png"
     atlas = QPixmap(str(path))
     return character_texture("Batman") if atlas.isNull() else atlas.copy(1010, 106, 526, 374)
-
-
-def ease(value):
-    value = max(0.0, min(1.0, value))
-    return value * value * (3 - 2 * value)
-
-
-def project_quad(center, size, yaw, roll, aspect=1.0):
-    angle, tilt = math.radians(yaw), math.radians(roll)
-    quad = []
-    for x, y in ((-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5)):
-        x *= aspect
-        z = x * math.sin(angle)
-        depth = 2.6 / (2.6 - z)
-        u, v = x * math.cos(angle), y
-        quad.append(center + QPointF(
-            (u * math.cos(tilt) - v * math.sin(tilt)) * size * depth,
-            (u * math.sin(tilt) + v * math.cos(tilt)) * size * depth,
-        ))
-    return QPolygonF(quad)
-
-
-
-def fit_character_quad(rect, center, size, yaw, roll, aspect):
-    # Fit the projected silhouette after rolling it, including room at rounded corners.
-    inset_x, inset_y = min(rect.height() * .39, rect.width() * .13), rect.height() * .08
-    safe = rect.adjusted(inset_x, inset_y, -inset_x, -inset_y)
-    quad = project_quad(center, size, yaw, roll, aspect)
-    bounds = quad.boundingRect()
-    scale = min(1.0, safe.width() / bounds.width(), safe.height() / bounds.height())
-    if scale < 1:
-        quad = QPolygonF([center + (point - center) * scale for point in quad])
-        bounds = quad.boundingRect()
-    dx = max(safe.left() - bounds.left(), min(0.0, safe.right() - bounds.right()))
-    dy = max(safe.top() - bounds.top(), min(0.0, safe.bottom() - bounds.bottom()))
-    return quad.translated(dx, dy)
-
-def aura(painter, at, width, color, alpha):
-    light = QColor(color)
-    light.setAlpha(alpha)
-    fill = QRadialGradient(at, width)
-    fill.setColorAt(0, light)
-    fill.setColorAt(1, Qt.GlobalColor.transparent)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(fill)
-    painter.drawEllipse(at, width, width)
 
 
 @lru_cache(maxsize=7)
@@ -91,23 +55,139 @@ def portrait_texture(stem):
     return QPixmap(str(path))
 
 
+def ease(value):
+    value = max(0.0, min(1.0, value))
+    return value * value * (3 - 2 * value)
+
+
+def ease_out_expo(value):
+    value = max(0.0, min(1.0, value))
+    return 1.0 if value >= 1.0 else 1.0 - (2.0 ** (-10.0 * value))
+
+
+def project_3d(x, y, z, center, size, yaw, pitch, roll, focal=2.5):
+    """Project a 3D point (x, y, z) through yaw/pitch/roll into 2D perspective space."""
+    ry, rp, rr = math.radians(yaw), math.radians(pitch), math.radians(roll)
+    sy, cy = math.sin(ry), math.cos(ry)
+    sp, cp = math.sin(rp), math.cos(rp)
+    sr, cr = math.sin(rr), math.cos(rr)
+    x1, z1 = x * cy + z * sy, z * cy - x * sy
+    y2, z2 = y * cp - z1 * sp, y * sp + z1 * cp
+    denom = max(0.35, focal - z2)
+    persp = focal / denom
+    return center + QPointF(
+        (x1 * cr - y2 * sr) * size * persp,
+        (x1 * sr + y2 * cr) * size * persp,
+    ), persp
+
+
+def project_quad(center, size, yaw, roll, aspect=1.0, pitch=0.0):
+    quad = []
+    for x, y in ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)):
+        pt, _ = project_3d(x * aspect, y, 0.0, center, size, yaw, pitch, roll, focal=2.6)
+        quad.append(pt)
+    return QPolygonF(quad)
+
+
+def fit_character_quad(rect, center, size, yaw, roll, aspect, pitch=0.0):
+    inset_x, inset_y = min(rect.height() * 0.34, rect.width() * 0.11), rect.height() * 0.06
+    safe = rect.adjusted(inset_x, inset_y, -inset_x, -inset_y)
+    quad = project_quad(center, size, yaw, roll, aspect, pitch=pitch)
+    bounds = quad.boundingRect()
+    if bounds.width() <= 0 or bounds.height() <= 0:
+        return quad
+    scale = min(1.0, safe.width() / bounds.width(), safe.height() / bounds.height())
+    if scale < 1:
+        quad = QPolygonF([center + (point - center) * scale for point in quad])
+        bounds = quad.boundingRect()
+    dx = max(safe.left() - bounds.left(), min(0.0, safe.right() - bounds.right()))
+    dy = max(safe.top() - bounds.top(), min(0.0, safe.bottom() - bounds.bottom()))
+    return quad.translated(dx, dy)
+
+
+def aura(painter, at, width, color, alpha):
+    if width <= 0 or alpha <= 0:
+        return
+    light = QColor(color)
+    light.setAlpha(max(0, min(255, round(alpha))))
+    fill = QRadialGradient(at, width)
+    fill.setColorAt(0, light)
+    fill.setColorAt(1, Qt.GlobalColor.transparent)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(fill)
+    painter.drawEllipse(at, width, width)
+
+
+def draw_3d_ring(painter, center, radius, yaw, pitch, roll, color, width=1.6, segments=32, arc_frac=1.0, spin=0.0):
+    """Draw a true 3D-tilted glowing ring or arc in perspective space."""
+    pts = []
+    count = max(8, int(segments * arc_frac))
+    for i in range(count + 1):
+        ang = spin + (i / segments) * math.tau
+        pt, _ = project_3d(math.cos(ang), math.sin(ang), 0.0, center, radius, yaw, pitch, roll, focal=2.8)
+        pts.append(pt)
+    if len(pts) < 2:
+        return
+    path = QPainterPath(pts[0])
+    for pt in pts[1:]:
+        path.lineTo(pt)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(color, width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.drawPath(path)
+
+
+def draw_3d_petal(painter, center, size, yaw, pitch, roll, color):
+    """Draw a true 3D-projected tumbling sakura/energy petal polygon."""
+    shape = (
+        (0.0, -0.58, 0.0),
+        (0.36, -0.18, 0.08),
+        (0.24, 0.42, 0.0),
+        (0.0, 0.56, -0.06),
+        (-0.24, 0.42, 0.0),
+        (-0.36, -0.18, 0.08),
+    )
+    poly = QPolygonF([project_3d(x, y, z, center, size, yaw, pitch, roll, focal=2.4)[0] for x, y, z in shape])
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    painter.drawPolygon(poly)
+
+
+def draw_3d_star_sparkle(painter, center, r, color, alpha=235):
+    col = QColor(color)
+    col.setAlpha(max(0, min(255, round(alpha))))
+    if r > 4.5:
+        aura(painter, center, r * 1.6, col, alpha * 0.35)
+    star = QPainterPath()
+    star.moveTo(center.x(), center.y() - r)
+    star.quadTo(center.x(), center.y(), center.x() + r, center.y())
+    star.quadTo(center.x(), center.y(), center.x(), center.y() + r)
+    star.quadTo(center.x(), center.y(), center.x() - r, center.y())
+    star.quadTo(center.x(), center.y(), center.x(), center.y() - r)
+    star.closeSubpath()
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(col)
+    painter.drawPath(star)
+
+
 def draw_card(painter, center, size, yaw, pitch, roll, index):
-    """Project a thin card box from three axes and shade the visible face."""
-    yaw, pitch, roll = map(math.radians, (yaw, pitch, roll))
-    sy, cy = math.sin(yaw), math.cos(yaw)
-    sx, cx = math.sin(pitch), math.cos(pitch)
-    sr, cr = math.sin(roll), math.cos(roll)
+    """Project a thin 3D playing card from three axes and shade the visible face."""
+    yaw_r, pitch_r, roll_r = map(math.radians, (yaw, pitch, roll))
+    sy, cy = math.sin(yaw_r), math.cos(yaw_r)
+    sx, cx = math.sin(pitch_r), math.cos(pitch_r)
+    sr, cr = math.sin(roll_r), math.cos(roll_r)
 
     def project(x, y, z):
         x, z = x * cy + z * sy, z * cy - x * sy
         y, z = y * cx - z * sx, y * sx + z * cx
-        perspective = 2.4 / (2.4 - z)
-        return center + QPointF((x * cr - y * sr) * size * perspective,
-                                (x * sr + y * cr) * size * perspective)
+        perspective = 2.4 / max(0.4, 2.4 - z)
+        return center + QPointF(
+            (x * cr - y * sr) * size * perspective,
+            (x * sr + y * cr) * size * perspective,
+        )
 
-    corners = [(-.35, -.5), (.35, -.5), (.35, .5), (-.35, .5)]
-    front = [project(x, y, .018) for x, y in corners]
-    back = [project(x, y, -.018) for x, y in corners]
+    corners = [(-0.35, -0.5), (0.35, -0.5), (0.35, 0.5), (-0.35, 0.5)]
+    front = [project(x, y, 0.018) for x, y in corners]
+    back = [project(x, y, -0.018) for x, y in corners]
     face = front if cy * cx > 0 else back
     under = back if face is front else front
     painter.setPen(Qt.PenStyle.NoPen)
@@ -119,88 +199,74 @@ def draw_card(painter, center, size, yaw, pitch, roll, index):
     flash = abs(cy * cx)
     light = QLinearGradient(face[0], face[2])
     light.setColorAt(0, QColor("#f5e8d8" if face is front else "#482462"))
-    light.setColorAt(.42, QColor("#fff8e9" if face is front else "#8154a2").lighter(round(100 + flash * 23)))
+    light.setColorAt(0.42, QColor("#fff8e9" if face is front else "#8154a2").lighter(round(100 + flash * 26)))
     light.setColorAt(1, QColor("#b39a88" if face is front else "#2c153e"))
     painter.setBrush(light)
-    painter.setPen(QPen(QColor("#d9c9bf"), max(.6, size * .014)))
+    painter.setPen(QPen(QColor("#e5d5c5"), max(0.6, size * 0.014)))
     painter.drawPolygon(QPolygonF(face))
-    z = .022 if face is front else -.022
+    z = 0.022 if face is front else -0.022
     ink = QColor(("#8c2443" if index % 2 else "#301e34") if face is front else "#d2a9e9")
-    painter.setPen(QPen(ink, max(.5, size * .011)))
+    painter.setPen(QPen(ink, max(0.5, size * 0.011)))
     if face is front:
         painter.setBrush(ink)
-        for x, y, radius in ((0, 0, .19), (-.21, -.34, .076), (.21, .34, .076)):
-            points = [project(x, y - radius, z), project(x + radius * .67, y, z),
-                      project(x, y + radius, z), project(x - radius * .67, y, z)]
+        for x, y, radius in ((0, 0, 0.19), (-0.21, -0.34, 0.076), (0.21, 0.34, 0.076)):
+            points = [
+                project(x, y - radius, z),
+                project(x + radius * 0.67, y, z),
+                project(x, y + radius, z),
+                project(x - radius * 0.67, y, z),
+            ]
             painter.drawPolygon(QPolygonF(points))
     else:
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawPolygon(QPolygonF([project(x * .74, y * .77, z) for x, y in corners]))
-        for y in (-.24, 0, .24):
-            painter.drawPolygon(QPolygonF([project(0, y-.086, z), project(.10, y, z),
-                                           project(0, y+.086, z), project(-.10, y, z)]))
+        painter.drawPolygon(QPolygonF([project(x * 0.74, y * 0.77, z) for x, y in corners]))
+        for y in (-0.24, 0, 0.24):
+            painter.drawPolygon(
+                QPolygonF(
+                    [
+                        project(0, y - 0.086, z),
+                        project(0.10, y, z),
+                        project(0, y + 0.086, z),
+                        project(-0.10, y, z),
+                    ]
+                )
+            )
 
 
-def paint_joker_throw(painter, rect, unit, phase):
-    origin = rect.center() + QPointF(-unit * .42, unit * .13)
-    cards = []
-    for index in range(4):
-        t = (phase - .16 - .074 * index) / .62
-        if 0 < t < 1:
-            cards.append((t, index))
-    for t, index in sorted(cards):
-        angle = (index - 1.5) * .12
-        travel = t * (1.36 + .22 * t)
-        sweep = min(unit * 1.33, rect.width() * .27)
-        point = origin + QPointF(-sweep * travel / 1.58,
-                                 unit * (-.25 * math.sin(t * math.pi) + angle * travel))
-        size = unit * (.12 + .36 * t ** 1.6)
-        opacity = min(1, t * 14, (1 - t) * 5)
-        yaw, pitch, roll = 35 + 495 * t + 19 * index, -21 + 103 * t, -18 + 133 * t + 23 * index
-        painter.save()
-        painter.setOpacity(painter.opacity() * opacity)
-        painter.save()
-        painter.setOpacity(painter.opacity() * .16)
-        draw_card(painter, point + QPointF(unit * .06, unit * .012), size * .93, yaw - 14, pitch, roll - 7, index)
-        painter.restore()
-        draw_card(painter, point, size, yaw, pitch, roll, index)
-        painter.restore()
+def draw_3d_birdarang(painter, center, size, yaw, pitch, roll, color_main, color_edge):
+    """Draw a sleek 3D-spinning metallic Robin birdarang blade."""
+    wing = (
+        (0.0, -0.22, 0.0),
+        (0.58, -0.44, 0.04),
+        (0.42, 0.05, 0.0),
+        (0.16, 0.28, -0.03),
+        (0.0, 0.14, 0.0),
+        (-0.16, 0.28, -0.03),
+        (-0.42, 0.05, 0.0),
+        (-0.58, -0.44, 0.04),
+    )
+    poly = QPolygonF([project_3d(x, y, z, center, size, yaw, pitch, roll, focal=2.4)[0] for x, y, z in wing])
+    painter.setBrush(color_main)
+    painter.setPen(QPen(color_edge, max(0.8, size * 0.035)))
+    painter.drawPolygon(poly)
 
 
-
-def paint_joker_deal(painter, rect, phase):
-    unit = min(rect.height(), rect.width() * .42)
-    center = rect.center()
-    aura(painter, center + QPointF(-unit * .64, 0), unit * 1.12, "#732899", 116)
-    aura(painter, center + QPointF(unit * .8, unit * .12), unit, "#2f753e", 85)
-    paint_closeup(painter, rect, "joker", .49, .51, .98 - .11 * ease(phase), .50,
-                  ease((phase - .36) / .16), width_ratio=1.58)
-    if phase < .55:
-        for index in (0, 4, 1, 3, 2):
-            t = ease((phase - .052 - abs(index - 2) * .022) / .29)
-            spread = index - 2
-            point = center + QPointF(unit * (spread * (.10 + .36 * t) - .28 * t),
-                                     unit * (-.15 + spread * spread * .042 * t))
-            opacity = ease((phase - .04) / .085) * (1 - ease((phase - .34) / .20))
-            painter.save()
-            painter.setOpacity(painter.opacity() * opacity)
-            draw_card(painter, point, unit * (.41 + .32 * t),
-                      153 - 172 * t + spread * 11, 30 - 22 * t, spread * (6 + 7 * t), index)
-            painter.restore()
-    if phase > .31:
-        paint_joker_throw(painter, rect, unit, phase - .14)
-
-
-def draw_subject(painter, rect, texture, x, y, scale, yaw, roll):
-    """Place a cutout in island coordinates and return its stage transform."""
+def draw_subject(painter, rect, texture, x, y, scale, yaw, roll, pitch=0.0, ghost_tint=None, ghost_offset=QPointF(0, 0)):
+    """Place a real character cutout in 3D perspective and optionally cast a chromatic motion echo."""
     if texture.isNull():
         return QTransform()
     center = QPointF(rect.left() + x * rect.width(), rect.top() + y * rect.height())
-    quad = fit_character_quad(rect, center, rect.height() * scale, yaw, roll,
-                             texture.width() / texture.height())
+    quad = fit_character_quad(rect, center, rect.height() * scale, yaw, roll, texture.width() / texture.height(), pitch=pitch)
     source = QPolygonF(list(QPolygonF(QRectF(texture.rect())))[:4])
     transform = QTransform()
     if QTransform.quadToQuad(source, quad, transform):
+        if ghost_tint is not None and not ghost_offset.isNull():
+            painter.save()
+            painter.setOpacity(painter.opacity() * 0.32)
+            painter.translate(ghost_offset)
+            painter.setWorldTransform(transform, True)
+            painter.drawPixmap(0, 0, texture)
+            painter.restore()
         painter.save()
         painter.setWorldTransform(transform, True)
         painter.drawPixmap(0, 0, texture)
@@ -211,10 +277,10 @@ def draw_subject(painter, rect, texture, x, y, scale, yaw, roll):
 def paint_closeup(painter, rect, key, focus_x, focus_y, size, anchor, opacity=1.0, width_ratio=2.8):
     photo = portrait_texture(key)
     if photo.isNull() or opacity <= 0:
-        return
-    width = min(rect.width() * .77, rect.height() * width_ratio)
+        return None
+    width = min(rect.width() * 0.77, rect.height() * width_ratio)
     shot = QRectF(rect.left() + anchor * rect.width() - width / 2, rect.top(), width, rect.height())
-    scale = min(photo.width() / width, photo.height() / rect.height()) * size
+    scale = min(photo.width() / max(1.0, width), photo.height() / max(1.0, rect.height())) * size
     crop = QRectF(0, 0, width * scale, rect.height() * scale)
     crop.moveCenter(QPointF(photo.width() * focus_x, photo.height() * focus_y))
     crop.moveLeft(max(0.0, min(photo.width() - crop.width(), crop.left())))
@@ -226,7 +292,7 @@ def paint_closeup(painter, rect, key, focus_x, focus_y, size, anchor, opacity=1.
     blend.drawPixmap(QRectF(layer.rect()), photo, crop)
     blend.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
     edge = QLinearGradient(0, 0, layer.width(), 0)
-    for offset, alpha in ((0, 0), (.13, 95), (.29, 255), (.73, 255), (.88, 95), (1, 0)):
+    for offset, alpha in ((0, 0), (0.13, 95), (0.29, 255), (0.73, 255), (0.88, 95), (1, 0)):
         edge.setColorAt(offset, QColor(255, 255, 255, alpha))
     blend.fillRect(layer.rect(), edge)
     blend.end()
@@ -236,166 +302,545 @@ def paint_closeup(painter, rect, key, focus_x, focus_y, size, anchor, opacity=1.
     painter.restore()
     mapping = QTransform()
     mapping.translate(shot.left(), shot.top())
-    mapping.scale(shot.width() / crop.width(), shot.height() / crop.height())
+    mapping.scale(shot.width() / max(1.0, crop.width()), shot.height() / max(1.0, crop.height()))
     mapping.translate(-crop.left(), -crop.top())
     mapping.scale(photo.width(), photo.height())
     return mapping
 
 
+def paint_joker_throw(painter, rect, unit, phase):
+    origin = rect.center() + QPointF(-unit * 0.36, unit * 0.10)
+    cards = []
+    for index in range(6):
+        t = (phase - 0.12 - 0.062 * index) / 0.64
+        if 0 < t < 1:
+            cards.append((t, index))
+    for t, index in sorted(cards):
+        angle = (index - 2.5) * 0.11
+        travel = t * (1.42 + 0.30 * t)
+        sweep = min(unit * 1.48, rect.width() * 0.34)
+        point = origin + QPointF(
+            -sweep * travel / 1.48,
+            unit * (-0.28 * math.sin(t * math.pi) + angle * travel),
+        )
+        # Dramatic 1/z camera-rush scaling as cards slice toward the viewer
+        size = unit * (0.14 + 0.50 * (t ** 1.75))
+        opacity = min(1.0, t * 14, (1 - t) * 4.8)
+        yaw, pitch, roll = 35 + 540 * t + 21 * index, -24 + 115 * t, -18 + 150 * t + 23 * index
+        painter.save()
+        painter.setOpacity(painter.opacity() * opacity)
+        painter.save()
+        painter.setOpacity(painter.opacity() * 0.22)
+        draw_card(painter, point + QPointF(unit * 0.07, unit * 0.015), size * 0.92, yaw - 18, pitch, roll - 9, index)
+        painter.restore()
+        draw_card(painter, point, size, yaw, pitch, roll, index)
+        painter.restore()
+
+
+def paint_joker_deal(painter, rect, phase):
+    unit = min(rect.height(), rect.width() * 0.44)
+    center = rect.center()
+    # Swirling toxic-green & royal-purple volumetric smoke clouds
+    swirl = math.sin(phase * math.tau)
+    aura(painter, center + QPointF(-unit * (0.68 + 0.12 * swirl), 0), unit * 1.25, "#9333ea", 132)
+    aura(painter, center + QPointF(unit * (0.78 - 0.10 * swirl), unit * 0.10), unit * 1.15, "#22c55e", 112)
+
+    reveal = ease((phase - 0.26) / 0.22)
+    if reveal > 0.05:
+        painter.save()
+        painter.setOpacity(painter.opacity() * reveal)
+        joker_tex = character_texture("Joker")
+        draw_subject(
+            painter,
+            rect,
+            joker_tex,
+            0.54 - 0.04 * ease(phase),
+            0.52,
+            0.94 + 0.18 * ease(phase),
+            -22 + 28 * ease(phase),
+            -6 + 8 * math.sin(phase * math.pi),
+            pitch=8 - 10 * ease(phase),
+            ghost_tint="#22c55e",
+            ghost_offset=QPointF(5 * (1 - reveal), -2),
+        )
+        painter.restore()
+
+    if phase < 0.56:
+        for index in (0, 4, 1, 3, 2):
+            t = ease((phase - 0.04 - abs(index - 2) * 0.022) / 0.29)
+            spread = index - 2
+            point = center + QPointF(
+                unit * (spread * (0.12 + 0.40 * t) - 0.24 * t),
+                unit * (-0.14 + spread * spread * 0.045 * t),
+            )
+            opacity = ease((phase - 0.03) / 0.08) * (1 - ease((phase - 0.34) / 0.22))
+            painter.save()
+            painter.setOpacity(painter.opacity() * opacity)
+            draw_card(
+                painter,
+                point,
+                unit * (0.42 + 0.36 * t),
+                155 - 175 * t + spread * 12,
+                32 - 24 * t,
+                spread * (7 + 8 * t),
+                index,
+            )
+            painter.restore()
+    if phase > 0.28:
+        paint_joker_throw(painter, rect, unit, phase - 0.12)
+
+
 def paint_spider_reel(painter, rect, t):
-    if t < .34:
-        push = 1 - (1 - t / .34) ** 3
-        paint_closeup(painter, rect, "spider-man", .515, .25, .67 - .15 * push, .44 + .10 * push)
+    h = rect.height()
+    if t < 0.30:
+        push = ease_out_expo(t / 0.30)
+        paint_closeup(painter, rect, "spider-man", 0.515, 0.25, 0.68 - 0.16 * push, 0.44 + 0.10 * push)
+        # Spider-Sense electric tingling arcs radiating around mask
+        sense_alpha = round(210 * math.sin((t / 0.30) * math.pi))
+        painter.setPen(QPen(QColor(255, 72, 92, sense_alpha), 1.6))
+        for side in (-1, 1):
+            for ring in range(3):
+                ox = rect.center().x() + side * (rect.width() * 0.14 + ring * 11)
+                oy = rect.top() + h * (0.28 + ring * 0.16)
+                zig = QPainterPath(QPointF(ox, oy))
+                zig.lineTo(ox + side * 9, oy - 5)
+                zig.lineTo(ox + side * 4, oy + 4)
+                zig.lineTo(ox + side * 14, oy - 2)
+                painter.drawPath(zig)
         return
 
-    # Cut from the mask to a wide swing. The web follows the same perspective as the hand.
-    swing = (t - .34) / .66
+    swing = (t - 0.30) / 0.70
     travel = ease(swing)
+    # 3D perspective city speed lines rushing behind the swing
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+    for i in range(14):
+        streak_t = (swing * 1.7 + i * 0.137) % 1.0
+        sy = rect.top() + h * (0.10 + (i * 0.23) % 0.80)
+        sx = rect.left() + (1.0 - streak_t) * rect.width()
+        sw = 18 + 42 * (1.0 - abs(0.5 - streak_t))
+        col = QColor(56, 189, 248, round(95 * math.sin(streak_t * math.pi))) if i % 2 else QColor(244, 63, 94, round(105 * math.sin(streak_t * math.pi)))
+        painter.setPen(QPen(col, 1.3))
+        painter.drawLine(QPointF(sx, sy), QPointF(sx + sw, sy - 4))
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+
     texture = character_texture("Spider-Man")
-    motion = (.78 - .58 * travel, .28 + .32 * math.sin(math.pi * swing),
-              .86 + .38 * math.sin(math.pi * swing), -30 + 46 * travel, 29 - 58 * travel)
-    transform = draw_subject(painter, rect, texture, *motion)
-    hand = transform.map(QPointF(texture.width() * .67, texture.height() * .05))
-    anchor = QPointF(rect.left() + rect.width() * (.88 - .10 * travel), rect.top() - 2)
+    vel = math.sin(math.pi * swing)
+    motion = (
+        0.82 - 0.64 * travel,
+        0.26 + 0.34 * vel,
+        0.90 + 0.42 * vel,
+        -36 + 56 * travel,
+        32 - 64 * travel,
+    )
+    # Spider-Verse chromatic echo offset at peak swing velocity
+    transform = draw_subject(
+        painter,
+        rect,
+        texture,
+        *motion,
+        pitch=-12 + 22 * travel,
+        ghost_tint="#38bdf8",
+        ghost_offset=QPointF(9 * vel, -3 * vel),
+    )
+    hand = transform.map(QPointF(texture.width() * 0.67, texture.height() * 0.05))
+    anchor = QPointF(rect.left() + rect.width() * (0.90 - 0.12 * travel), rect.top() - 2)
     line = QPainterPath(anchor)
-    line.quadTo((anchor + hand) * .5 + QPointF(0, -rect.height() * .13 * (1 - travel)), hand)
+    line.quadTo((anchor + hand) * 0.5 + QPointF(0, -h * 0.14 * (1 - travel)), hand)
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    for width, alpha in ((3.4, 55), (1.05, 235)):
-        painter.setPen(QPen(QColor(211, 239, 255, alpha), width))
+    for width, alpha in ((4.2, 65), (1.3, 245)):
+        painter.setPen(QPen(QColor(224, 242, 254, alpha), width))
         painter.drawPath(line)
-    # The web catches a reflection as the swing leaves the frame.
-    for index in range(6):
-        phase = (swing * 1.2 + index / 6) % 1
+    for index in range(7):
+        phase = (swing * 1.3 + index / 7) % 1
         point = line.pointAtPercent(phase)
-        aura(painter, point, 2.6, "#b8e5ff", round(118 * math.sin(phase * math.pi)))
+        aura(painter, point, 3.2, "#bae6fd", round(140 * math.sin(phase * math.pi)))
 
 
 def paint_batman_reel(painter, rect, t):
     height = rect.height()
-    if t < .23:
-        scan = ease(t / .23)
-        origin = rect.bottomLeft() + QPointF(rect.width() * .16, 2)
-        beam_x = rect.left() + rect.width() * (.35 + .48 * scan)
+    if t < 0.24:
+        scan = ease(t / 0.24)
+        origin = rect.bottomLeft() + QPointF(rect.width() * 0.15, 2)
+        beam_x = rect.left() + rect.width() * (0.34 + 0.50 * scan)
         beam = QLinearGradient(0, rect.bottom(), 0, rect.top())
-        beam.setColorAt(0, QColor(173, 208, 249, 108))
-        beam.setColorAt(1, QColor(177, 202, 246, 14))
+        beam.setColorAt(0, QColor(186, 218, 255, 130))
+        beam.setColorAt(1, QColor(177, 202, 246, 16))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(beam)
-        for side in (.34, .22, .11):
-            painter.drawPolygon(QPolygonF([origin, QPointF(beam_x - height * side, rect.top()),
-                                         QPointF(beam_x + height * side, rect.top())]))
-        aura(painter, origin - QPointF(0, height * .05), height * .36, "#adcdf2", 190)
+        for side in (0.36, 0.22, 0.11):
+            painter.drawPolygon(
+                QPolygonF([origin, QPointF(beam_x - height * side, rect.top()), QPointF(beam_x + height * side, rect.top())])
+            )
+        aura(painter, origin - QPointF(0, height * 0.05), height * 0.42, "#bae6fd", 215)
+        # Sudden Gotham lightning bolt right before Batman drops
+        if t > 0.17:
+            flash = math.sin(((t - 0.17) / 0.07) * math.pi)
+            painter.fillRect(rect, QColor(200, 225, 255, round(70 * flash)))
         return
 
-    flight = ease((t - .23) / .54)
-    x = .87 - .41 * flight
-    aura(painter, QPointF(rect.left() + rect.width() * x, rect.top() + height * .37),
-         height * .91, "#a2bde7", round(110 * (1 - .30 * flight)))
-    draw_subject(painter, rect, batman_texture(), x, .48 - .06 * flight,
-                 .37 + .77 * flight, -46 + 41 * flight, -24 + 22 * flight)
-    for index in range(22):
-        # Each layer has a different speed so the rain moves relative to the camera.
+    flight = ease_out_expo((t - 0.24) / 0.62)
+    x = 0.88 - 0.40 * flight
+    aura(
+        painter,
+        QPointF(rect.left() + rect.width() * x, rect.top() + height * 0.36),
+        height * 1.05,
+        "#93c5fd",
+        round(130 * (1 - 0.28 * flight)),
+    )
+    draw_subject(
+        painter,
+        rect,
+        batman_texture(),
+        x,
+        0.50 - 0.08 * flight,
+        0.38 + 0.84 * flight,
+        -52 + 48 * flight,
+        -26 + 24 * flight,
+        pitch=18 - 18 * flight,
+        ghost_tint="#60a5fa",
+        ghost_offset=QPointF(8 * (1 - flight), -4 * (1 - flight)),
+    )
+    # 3D depth-layered slanted Gotham rain streaks
+    for index in range(28):
         layer = index % 3
-        phase = (index * .618 + t * (.8 + layer * .28)) % 1
-        x = rect.left() + ((index * .371 + phase * .12) % 1) * rect.width()
-        y = rect.top() + phase * height
-        painter.setPen(QPen(QColor(176, 204, 233, 22 + 12 * layer), .55 + .18 * layer))
-        painter.drawLine(QPointF(x, y), QPointF(x - height * .032, y + height * (.07 + .035 * layer)))
+        phase = (index * 0.618 + t * (0.9 + layer * 0.34)) % 1
+        rx = rect.left() + ((index * 0.371 + phase * 0.14) % 1) * rect.width()
+        ry = rect.top() + phase * height
+        painter.setPen(QPen(QColor(186, 214, 245, 28 + 16 * layer), 0.6 + 0.22 * layer))
+        painter.drawLine(QPointF(rx, ry), QPointF(rx - height * 0.036, ry + height * (0.08 + 0.04 * layer)))
 
 
 def paint_robin_reel(painter, rect, t):
-    # The original portrait has a purple sky and a diagonal string of lights.
+    h = rect.height()
     background = QLinearGradient(rect.topLeft(), rect.bottomRight())
-    background.setColorAt(0, QColor("#100b23"))
-    background.setColorAt(.56, QColor("#41133f"))
-    background.setColorAt(1, QColor("#170c26"))
+    background.setColorAt(0, QColor("#0d0b22"))
+    background.setColorAt(0.55, QColor("#391038"))
+    background.setColorAt(1, QColor("#121a28"))
     painter.fillRect(rect, background)
-    if t < .32:
-        push = ease(t / .32)
-        paint_closeup(painter, rect, "robin", .64, .34, .56 - .10 * push, .42 + .10 * push)
+
+    if t < 0.28:
+        push = ease(t / 0.28)
+        paint_closeup(painter, rect, "robin", 0.64, 0.34, 0.58 - 0.12 * push, 0.44 + 0.08 * push)
     else:
-        settle = ease((t - .32) / .37)
-        paint_closeup(painter, rect, "robin", .60, .34, .98 - .06 * settle, .58 - .08 * settle, width_ratio=1.85)
-        for index in range(12):
-            drift = (index * .187 + t * .54) % 1
-            at = rect.topLeft() + QPointF(drift * rect.width(), rect.height() * (.89 - .39 * drift))
-            if abs(drift - .5) > .23:
-                aura(painter, at, rect.height() * (.023 + .011 * (index % 3)), "#ffcb8f", 140)
+        vault = ease_out_expo((t - 0.28) / 0.58)
+        draw_subject(
+            painter,
+            rect,
+            character_texture("Robin"),
+            0.74 - 0.24 * vault,
+            0.54 - 0.08 * math.sin(vault * math.pi),
+            0.78 + 0.34 * vault,
+            -38 + 42 * vault,
+            18 - 22 * vault,
+            pitch=-10 + 12 * vault,
+            ghost_tint="#22c55e",
+            ghost_offset=QPointF(7 * (1 - vault), 2),
+        )
+        # 3D spinning metallic Birdarangs flying past camera with emerald/gold trails
+        for b in range(3):
+            bt = (t - 0.28 - b * 0.11) / 0.55
+            if 0 < bt < 1:
+                bx = rect.left() + rect.width() * (0.18 + 0.72 * bt)
+                by = rect.top() + h * (0.76 - 0.52 * bt + 0.12 * math.sin(bt * math.pi + b))
+                bs = h * (0.16 + 0.34 * (bt ** 1.4))
+                trail = QLinearGradient(bx - 42, by + 18, bx, by)
+                trail.setColorAt(0, Qt.GlobalColor.transparent)
+                trail.setColorAt(1, QColor(52, 211, 153, round(190 * math.sin(bt * math.pi))))
+                painter.setPen(QPen(QBrush(trail), 2.2))
+                painter.drawLine(QPointF(bx - 42, by + 18), QPointF(bx, by))
+                draw_3d_birdarang(
+                    painter,
+                    QPointF(bx, by),
+                    bs,
+                    yaw=bt * 620 + b * 45,
+                    pitch=24 * math.sin(bt * math.pi),
+                    roll=bt * 420,
+                    color_main=QColor("#10b981"),
+                    color_edge=QColor("#fde047"),
+                )
+        for index in range(14):
+            drift = (index * 0.187 + t * 0.58) % 1
+            at = rect.topLeft() + QPointF(drift * rect.width(), h * (0.89 - 0.39 * drift))
+            if abs(drift - 0.5) > 0.22:
+                aura(painter, at, h * (0.025 + 0.012 * (index % 3)), "#fbbf24" if index % 2 else "#34d399", 150)
 
 
 def paint_iron_man_reel(painter, rect, t):
     height = rect.height()
-    charge = ease(t / .38)
-    at = QPointF(rect.left() + rect.width() * .34, rect.center().y())
-    if t < .38:
-        aura(painter, at, height * (.26 + .42 * charge), "#76d9ff", round(90 + 115 * charge))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        for index in range(3):
-            radius = height * (.15 + index * .084) * (.7 + .3 * charge)
-            dial = QRectF(at.x() - radius, at.y() - radius, radius * 2, radius * 2)
-            painter.setPen(QPen(QColor(138, 220, 249, 100 + 40 * index), 1.05))
-            painter.drawArc(dial, round((42 + 215 * t) * 16) * (-1 if index % 2 else 1), round((58 + 210 * charge) * 16))
-        aura(painter, at, height * .15, "#dbf7ff", round(225 * charge))
-    else:
-        approach = ease((t - .38) / .51)
-        mapped = paint_closeup(painter, rect, "iron-man", .47, .202,
-                               .99 - .06 * approach, .55 - .04 * approach, width_ratio=2.15)
-        if mapped is not None:
-            at = mapped.map(QPointF(.186, .313))
-            impulse = (1 - ease((t - .38) / .42)) ** 2
-            aura(painter, at, height * (.16 + .40 * impulse), "#a9e8ff", round(135 * impulse))
-            radius = height * (.13 + .74 * ease((t - .38) / .32))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor(164, 232, 255, round(145 * impulse)), 1.1))
-            painter.drawEllipse(at, radius, radius * .79)
+    charge = ease(t / 0.36)
+    at = QPointF(rect.left() + rect.width() * 0.34, rect.center().y())
 
-    # HUD rails recede in perspective along the sides of the frame.
+    if t < 0.36:
+        aura(painter, at, height * (0.30 + 0.48 * charge), "#38bdf8", round(110 + 135 * charge))
+        # True 3D multi-axis J.A.R.V.I.S. holographic gyroscopic HUD rings
+        for idx, (yaw, pitch, rad_k, col) in enumerate((
+            (42 + 180 * t, 28, 0.22, QColor(0, 229, 255, 220)),
+            (-58 - 220 * t, -34, 0.31, QColor(125, 211, 252, 185)),
+            (18 + 260 * t, 64, 0.40, QColor(251, 191, 36, 155)),
+        )):
+            draw_3d_ring(painter, at, height * rad_k * (0.72 + 0.35 * charge), yaw, pitch, t * 140, col, width=1.6, arc_frac=0.78)
+        aura(painter, at, height * 0.16, "#e0f2fe", round(240 * charge))
+    else:
+        approach = ease_out_expo((t - 0.36) / 0.56)
+        tex = character_texture("Iron Man")
+        transform = draw_subject(
+            painter,
+            rect,
+            tex,
+            0.54 - 0.05 * approach,
+            0.54 - 0.04 * approach,
+            0.84 + 0.30 * approach,
+            34 - 36 * approach,
+            -8 + 8 * approach,
+            pitch=14 - 16 * approach,
+            ghost_tint="#38bdf8",
+            ghost_offset=QPointF(-7 * (1 - approach), 2),
+        )
+        # Volumetric Arc Reactor + Palm Repulsor blast & 3D expanding shockwave rings
+        palm = transform.map(QPointF(tex.width() * 0.22, tex.height() * 0.42)) if not tex.isNull() else at
+        impulse = (1 - ease((t - 0.36) / 0.48)) ** 1.7
+        aura(painter, palm, height * (0.20 + 0.54 * impulse), "#7dd3fc", round(195 * impulse + 55))
+        for ring_i in range(2):
+            ring_r = height * (0.14 + (0.68 + ring_i * 0.22) * ease((t - 0.36) / 0.38))
+            draw_3d_ring(
+                painter,
+                palm,
+                ring_r,
+                yaw=-22,
+                pitch=16,
+                roll=ring_i * 45 + t * 120,
+                color=QColor(186, 230, 253, round(185 * impulse)),
+                width=1.8,
+            )
+
+    # 3D perspective J.A.R.V.I.S. telemetry HUD brackets framing both sides
     for direction in (-1, 1):
-        x = rect.center().x() + rect.width() * direction * .34
-        rail = QPainterPath(QPointF(x, rect.top() + height * .23))
-        rail.lineTo(x + direction * height * .17, rect.top() + height * .38)
-        rail.lineTo(x + direction * height * .17, rect.top() + height * .62)
-        rail.lineTo(x, rect.top() + height * .77)
-        painter.setPen(QPen(QColor(131, 223, 248, round(68 + 56 * charge)), 1))
+        x = rect.center().x() + rect.width() * direction * 0.36
+        rail = QPainterPath(QPointF(x, rect.top() + height * 0.20))
+        rail.lineTo(x + direction * height * 0.18, rect.top() + height * 0.36)
+        rail.lineTo(x + direction * height * 0.18, rect.top() + height * 0.64)
+        rail.lineTo(x, rect.top() + height * 0.80)
+        painter.setPen(QPen(QColor(0, 229, 255, round(85 + 75 * charge)), 1.25))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(rail)
 
 
 def paint_strange_reel(painter, rect, t):
     height = rect.height()
-    opening = ease(t / .42)
-    reveal = ease((t - .27) / .27)
-    at = QPointF(rect.left() + rect.width() * .38, rect.center().y())
-    aperture = height * (.10 + .37 * opening)
+    opening = ease_out_expo(t / 0.44)
+    reveal = ease((t - 0.24) / 0.28)
+    at = QPointF(rect.left() + rect.width() * 0.36, rect.center().y())
+    aperture = height * (0.12 + 0.42 * opening)
+
     if reveal > 0:
-        drift = ease((t - .42) / .54)
-        mapped = paint_closeup(painter, rect, "doctor-strange", .575, .405,
-                               .97 - .07 * drift, .57 + .05 * drift, reveal, width_ratio=2.55)
-        if mapped is not None:
-            at += (mapped.map(QPointF(.512, .645)) - at) * reveal
-    aura(painter, at, aperture * 1.55, "#f87422", round(122 * (1 - .6 * reveal)))
-    painter.save()
-    painter.translate(at)
-    painter.rotate(-12)
-    painter.scale(.67 + .26 * opening, 1)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    for index in range(3):
-        radius = aperture * (1 - .14 * index)
-        orbit = QRectF(-radius, -radius, radius * 2, radius * 2)
-        speed = 270 if index % 2 == 0 else -340
-        painter.setPen(QPen(QColor(255, 188 + index * 14, 89, round((200 - index * 24) * (1 - .35 * reveal))), 1.4))
-        painter.drawArc(orbit, round((speed * t + index * 64) * 16), (282 - index * 47) * 16)
-    painter.restore()
-    # Sparks travel away from the rim and bend downward as they cool.
-    for index in range(28):
-        age = (t * (1.2 + .13 * (index % 3)) + index * .618) % 1
-        angle = index * 2.399 + t * 1.6
-        radius = aperture * (.79 + age * 1.17)
-        travel = QPointF(math.cos(angle) * radius * 1.17, math.sin(angle) * radius + age * age * height * .22)
+        drift = ease((t - 0.36) / 0.58)
+        painter.save()
+        painter.setOpacity(painter.opacity() * reveal)
+        draw_subject(
+            painter,
+            rect,
+            character_texture("Doctor Strange"),
+            0.55 + 0.04 * drift,
+            0.54,
+            0.86 + 0.26 * drift,
+            -28 + 26 * drift,
+            4 - 4 * drift,
+            pitch=10 - 10 * drift,
+        )
+        painter.restore()
+
+    aura(painter, at, aperture * 1.75, "#f97316", round(145 * (1 - 0.45 * reveal)))
+    # Multi-layer 3D tilted Eldritch Mandala & sacred-geometry square runes
+    for idx, (yaw, pitch, r_scale, speed, col) in enumerate((
+        (32, 16, 1.0, 260, QColor(255, 196, 88, round(235 * (1 - 0.25 * reveal)))),
+        (32, 16, 0.84, -340, QColor(251, 146, 60, round(215 * (1 - 0.25 * reveal)))),
+        (26, -12, 0.66, 420, QColor(254, 240, 138, round(195 * (1 - 0.25 * reveal)))),
+    )):
+        draw_3d_ring(painter, at, aperture * r_scale, yaw, pitch, speed * t, col, width=1.65, arc_frac=0.86, spin=idx * 1.1)
+
+    # Rotating 3D sacred square sigil inside the portal
+    for rot_off in (0.0, 45.0):
+        sq = []
+        for corner in range(4):
+            ang = math.radians(rot_off + corner * 90 + t * 210)
+            pt, _ = project_3d(math.cos(ang) * 0.72, math.sin(ang) * 0.72, 0.0, at, aperture, 32, 16, 0.0, focal=2.8)
+            sq.append(pt)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QColor(255, 215, 112, round(165 * opening)), 1.15))
+        painter.drawPolygon(QPolygonF(sq))
+
+    # 38 fiery gravity-bent sling-ring sparks flying off the 3D rim
+    for index in range(38):
+        age = (t * (1.25 + 0.14 * (index % 3)) + index * 0.618) % 1
+        angle = index * 2.399 + t * 2.2
+        radius = aperture * (0.76 + age * 1.24)
+        travel = QPointF(math.cos(angle) * radius * 1.20, math.sin(angle) * radius + age * age * height * 0.25)
         p = at + travel
         heat = 1 - age
-        painter.setPen(QPen(QColor(255, 123 + round(101 * heat), 44, round(215 * heat * opening)), .55 + heat))
-        painter.drawLine(p, p - travel * (.045 + .09 * heat))
+        painter.setPen(QPen(QColor(255, 128 + round(112 * heat), 48, round(235 * heat * opening)), 0.7 + heat * 1.2))
+        painter.drawLine(p, p - travel * (0.05 + 0.10 * heat))
+
+
+def paint_anime_sakuga_reel(painter, rect, t):
+    """Viral Anime Sakuga 3D reel: Shinkai twilight comet + impact frame + 3D katana spirit slash + 3D sakura petals."""
+    w, h = rect.width(), rect.height()
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+
+    # 1) Volumetric Shinkai twilight sky bloom (crimson-rose + celestial cyan + golden horizon)
+    aura(painter, QPointF(rect.right() - w * 0.20, rect.top() + h * 0.20), w * 0.48, "#ff2e7a", 110)
+    aura(painter, QPointF(rect.left() + w * 0.22, rect.bottom() - h * 0.15), w * 0.48, "#00e5ff", 105)
+
+    # 2) Splitting Your-Name-style twin comet arcing dramatically across upper sky
+    comet_t = min(1.0, t / 0.56)
+    cx = rect.left() + w * (-0.05 + 1.12 * ease(comet_t))
+    cy = rect.top() + h * (0.28 - 0.14 * math.sin(comet_t * math.pi) + 0.16 * comet_t)
+    tx, ty = cx - w * 0.36, cy - h * 0.20
+    for dy_s, col in ((-3.0, QColor(0, 229, 255, 235)), (3.2, QColor(255, 64, 129, 225))):
+        arc = QPainterPath(QPointF(tx, ty + dy_s))
+        arc.quadTo((tx + cx) * 0.5, (ty + cy) * 0.5 + dy_s * 1.8, cx, cy)
+        g = QLinearGradient(tx, ty, cx, cy)
+        g.setColorAt(0.0, Qt.GlobalColor.transparent)
+        g.setColorAt(0.68, col)
+        g.setColorAt(1.0, QColor(255, 251, 235, 250))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(QBrush(g), 2.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawPath(arc)
+    aura(painter, QPointF(cx, cy), h * 0.28, "#fef08a", 210 * (1.0 - 0.4 * comet_t))
+    draw_3d_star_sparkle(painter, QPointF(cx, cy), h * 0.17, "#ffffff", 245)
+
+    # 3) Sakuga Impact Frame + Radial Manga Focus Speed Lines (Shuchu-sen) at t = 0.38..0.52
+    if 0.36 <= t <= 0.54:
+        imp = math.sin(((t - 0.36) / 0.18) * math.pi)
+        focus = QPointF(rect.left() + w * 0.62, rect.center().y())
+        painter.setPen(QPen(QColor(255, 255, 255, round(185 * imp)), 1.35))
+        for ray in range(28):
+            ang = (ray / 28) * math.tau + t * 0.6
+            r0 = h * (0.22 + (ray % 3) * 0.08)
+            r1 = w * 0.72
+            painter.drawLine(
+                focus + QPointF(math.cos(ang) * r0, math.sin(ang) * r0),
+                focus + QPointF(math.cos(ang) * r1, math.sin(ang) * r1),
+            )
+        if 0.41 <= t <= 0.46:
+            painter.fillRect(rect, QColor(240, 252, 255, round(135 * imp)))
+
+    # 4) Sweeping 3D Breathing-Technique Spirit Katana Slash Ribbon (t = 0.40..1.0)
+    if t >= 0.40:
+        st = ease_out_expo((t - 0.40) / 0.58)
+        fade = max(0.0, 1.0 - max(0.0, (t - 0.78) / 0.22))
+        slash_x0 = rect.left() + w * (0.06 + 0.12 * st)
+        slash_x1 = rect.left() + w * (0.18 + 0.78 * st)
+        slash_y0 = rect.bottom() - h * 0.16
+        slash_y1 = rect.top() + h * 0.18
+        mid_ctrl = QPointF((slash_x0 + slash_x1) * 0.52, rect.center().y() - h * (0.38 * math.sin(st * math.pi)))
+
+        # Outer crescent aura + razor ice-white inner blade edge
+        for thickness, col in (
+            (11.5 * fade, QColor(0, 229, 255, round(120 * fade))),
+            (5.5 * fade, QColor(125, 211, 252, round(210 * fade))),
+            (2.2 * fade, QColor(255, 255, 255, round(250 * fade))),
+        ):
+            if thickness > 0.4:
+                blade = QPainterPath(QPointF(slash_x0, slash_y0))
+                blade.quadTo(mid_ctrl, QPointF(slash_x1, slash_y1))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(QPen(col, thickness, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+                painter.drawPath(blade)
+        draw_3d_star_sparkle(painter, QPointF(slash_x1, slash_y1), h * 0.18 * fade, "#ffffff", 245 * fade)
+
+    # 5) True 3D tumbling sakura petals & kira-kira spirit sparks across depth
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+    for idx in range(16):
+        life = (t * 0.95 + idx * 0.083) % 1.0
+        px = rect.left() + ((w * (0.06 + idx * 0.07) + life * w * 0.48) % w)
+        py = rect.top() + life * h + 6.0 * math.sin(t * math.tau + idx)
+        depth_scale = 0.65 + 0.85 * ((idx % 4) / 3.0)
+        col = QColor(255, 168, 214, round(220 * math.sin(life * math.pi))) if idx % 3 else QColor(125, 211, 252, round(210 * math.sin(life * math.pi)))
+        draw_3d_petal(
+            painter,
+            QPointF(px, py),
+            h * 0.085 * depth_scale,
+            yaw=t * 420 + idx * 38,
+            pitch=t * 280 + idx * 52,
+            roll=t * 190 + idx * 29,
+            color=col,
+        )
+    for k in range(6):
+        sx = rect.left() + w * (0.12 + 0.16 * k)
+        sy = rect.top() + h * (0.20 + ((k * 0.31) % 0.62))
+        pulse = abs(math.sin(t * math.tau * 1.5 + k))
+        draw_3d_star_sparkle(painter, QPointF(sx, sy), h * (0.05 + 0.07 * pulse), "#fef08a" if k % 2 else "#7dd3fc", 220 * pulse)
+
+
+def paint_f1_broadcast_reel(painter, rect, t):
+    """Viral 3D Formula 1 Broadcast Launch: 5-pod gantry lights out + 3D perspective tarmac + titanium floor sparks + DRS vortex."""
+    w, h = rect.width(), rect.height()
+    cx = rect.center().x()
+    horizon_y = rect.top() + h * 0.44
+
+    # 3D perspective tarmac grid & glowing apex kerb rails rushing toward the viewer
+    launch = max(0.0, (t - 0.34) / 0.66)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+    for i in range(-5, 6):
+        vx_top = cx + i * w * 0.06
+        vx_bot = cx + i * w * 0.24
+        col = QColor(225, 6, 0, 125) if abs(i) == 4 else QColor(148, 163, 184, 52)
+        painter.setPen(QPen(col, 1.8 if abs(i) == 4 else 0.9))
+        painter.drawLine(QPointF(vx_top, horizon_y), QPointF(vx_bot, rect.bottom()))
+    for r in range(6):
+        prog = (launch * 3.8 + r / 6.0) % 1.0
+        z = prog * prog
+        ly = horizon_y + z * (rect.bottom() - horizon_y)
+        painter.setPen(QPen(QColor(248, 250, 252, round(95 * z)), 0.8 + z * 1.2))
+        painter.drawLine(QPointF(rect.left(), ly), QPointF(rect.right(), ly))
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+
+    # 5-Pod FIA Starting Gantry Lights
+    if t < 0.38:
+        spacing = min(18.0, h * 0.22)
+        y = rect.top() + h * 0.18
+        gantry = QRectF(cx - spacing * 2.8, y - 7, spacing * 5.6, 14)
+        painter.setPen(QPen(QColor(255, 255, 255, 45), 1.0))
+        painter.setBrush(QColor(11, 15, 23, 235))
+        painter.drawRoundedRect(gantry, 6, 6)
+        for index in range(5):
+            pos = QPointF(cx + (index - 2) * spacing, y)
+            lit = (0.03 + 0.048 * index) < t < 0.33
+            if lit:
+                aura(painter, pos, spacing * 0.85, "#ff2a1f", 215)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#fff5eb" if lit else "#3a161c"))
+            painter.drawEllipse(pos, 2.8, 2.8)
+        return
+
+    # Lights-out titanium skid-block sparks erupting radially in 3D perspective + DRS vortex ribbons
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+    for index in range(28):
+        side = -1 if index % 2 else 1
+        streak = (index * 0.137 + launch * (1.5 + (index % 3) * 0.35)) % 1.0
+        z = streak ** 1.35
+        far = QPointF(
+            cx + side * w * (0.06 + z * 0.54),
+            horizon_y + h * (0.12 + z * (0.36 + 0.14 * (index % 3))),
+        )
+        trail = QPointF(side * (9 + 34 * z), 2 + 12 * z)
+        tint = QColor("#fde047" if index % 3 == 0 else ("#fb923c" if index % 3 == 1 else "#ff3b30"))
+        tint.setAlpha(round(215 * math.sin(streak * math.pi) * min(1.0, launch * 6)))
+        painter.setPen(QPen(tint, 0.9 + z * 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(far, far + trail)
+
+    # Twin high-speed DRS crimson/gold aerodynamic ribbons
+    for y_k, col in ((0.22, QColor(255, 42, 31, 220)), (0.78, QColor(251, 191, 36, 200))):
+        sw = w * 0.52
+        sx = rect.left() + ((launch * 2.4) % 1.45 - 0.45) * w
+        sy = rect.top() + h * y_k
+        grad = QLinearGradient(sx, sy, sx + sw, sy)
+        grad.setColorAt(0.0, Qt.GlobalColor.transparent)
+        grad.setColorAt(0.75, col)
+        grad.setColorAt(1.0, QColor(255, 255, 255, 240))
+        painter.setPen(QPen(QBrush(grad), 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(QPointF(sx, sy), QPointF(sx + sw, sy))
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
 
 
 def paint_action_reel(painter, rect, name, progress):
@@ -404,12 +849,18 @@ def paint_action_reel(painter, rect, name, progress):
     if name == "Doctor Strange":
         paint_strange_reel(painter, rect, progress)
         return
+    if name == "Anime":
+        paint_anime_sakuga_reel(painter, rect, progress)
+        return
+    if name == "Formula 1":
+        paint_f1_broadcast_reel(painter, rect, progress)
+        return
     scene, cut = {
-        "Spider-Man": (paint_spider_reel, .34),
-        "Batman": (paint_batman_reel, .23),
-        "Robin": (paint_robin_reel, .32),
-        "Iron Man": (paint_iron_man_reel, .38),
+        "Spider-Man": (paint_spider_reel, 0.30),
+        "Batman": (paint_batman_reel, 0.24),
+        "Robin": (paint_robin_reel, 0.28),
+        "Iron Man": (paint_iron_man_reel, 0.36),
     }[name]
     scene(painter, rect, progress)
-    exposure = max(0, 1 - abs(progress - cut) / .038) ** 2
-    painter.fillRect(rect, QColor(190, 222, 255, round(77 * exposure)))
+    exposure = max(0, 1 - abs(progress - cut) / 0.042) ** 2
+    painter.fillRect(rect, QColor(210, 238, 255, round(92 * exposure)))

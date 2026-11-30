@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 import qtawesome as qta
-from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QTimer, Qt, pyqtProperty
+from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QTimer, QVariantAnimation, Qt, pyqtProperty
 from PyQt6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PyQt6.QtNetwork import QLocalSocket
 from PyQt6.QtWidgets import (
@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 from app_icon import get_app_icon
 from power_view import PowerSample
 from preferences import PROFILE, PREFERENCES, is_autostart_enabled, read_json, save_preferences, set_autostart_enabled
-from theme_fx import build_notch_path, paint_music_effect, paint_theme_signature
+from theme_fx import build_notch_path, intro_duration, paint_music_effect, paint_theme_intro, paint_theme_signature
 from themes import THEME_PROFILES, THEMES, lyric_text_color, resolve_theme_name
 
 
@@ -139,6 +139,24 @@ class IslandPreview(QWidget):
         self.fx_timer = QTimer(self, interval=24)
         self.fx_timer.timeout.connect(self._step_fx)
         self.fx_timer.start()
+        self._intro_progress = 0.0
+        self.intro_anim = QVariantAnimation(self)
+        self.intro_anim.setStartValue(0.0)
+        self.intro_anim.setEndValue(1.0)
+        self.intro_anim.valueChanged.connect(self._set_intro_progress)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Click to replay 3D theme intro")
+
+    def _set_intro_progress(self, value):
+        self._intro_progress = float(value)
+        self.update()
+
+    def mousePressEvent(self, event):
+        super().mousePressEvent(event)
+        if self.animated and self.theme_name != "None" and self.effect != "Off":
+            self.intro_anim.stop()
+            self.intro_anim.setDuration(intro_duration(self.theme_name))
+            self.intro_anim.start()
 
     @pyqtProperty(float)
     def progress(self):
@@ -163,11 +181,16 @@ class IslandPreview(QWidget):
         animate = animate and self.theme_name != "None"
         self.animated = animate
         self.motion.stop()
+        self.intro_anim.stop()
+        self._intro_progress = 0.0
         self.progress = 1.0
         if animate:
             self.motion.setStartValue(0.45)
             self.motion.setEndValue(1.0)
             self.motion.start()
+            if self.effect != "Off":
+                self.intro_anim.setDuration(intro_duration(self.theme_name))
+                self.intro_anim.start()
         else:
             self.update()
 
@@ -220,9 +243,11 @@ class IslandPreview(QWidget):
         painter.setPen(Qt.PenStyle.NoPen)
         painter.drawPath(clip)
 
-        # Render the selected theme's bespoke signature animation!
+        # Render the selected theme's bespoke signature animation + live 3D intro!
         if self.effect != "Off":
             paint_theme_signature(painter, body, clip, self.theme_name, self._phase, self.accent)
+            if 0.0 < self._intro_progress < 1.0:
+                paint_theme_intro(painter, body, clip, self.theme_name, self._intro_progress, self.accent)
         paint_music_effect(painter, body, clip, self.effect, self._phase, self.accent)
 
         if glass and self.effect != "Neon Border":
