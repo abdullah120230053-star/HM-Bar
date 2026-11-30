@@ -1,18 +1,19 @@
 <div align="center">
 
-<h1><img src="docs/assets/hm-bar-logo.png" alt="HM-Bar logo" width="38" height="38" align="absmiddle" />&nbsp; HM-Bar</h1>
+<h1><img src="docs/assets/hm-bar-logo.png" alt="HM-Bar logo" width="40" height="40" align="absmiddle" />&nbsp; HM-Bar</h1>
 
-**Music, live widgets, desktop tools, notifications, and phone transfers — floating cleanly at the top of Windows.**
+**The 3D Dynamic Island for Windows — live music & LRCLIB synced lyrics, 20 themes with 8 cinematic 3D reels, battery surge waves, desktop tools, and phone transfers.**
 
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/abdullah120230053-star/HM-Bar/releases/latest)
+[![Themes](https://img.shields.io/badge/20%20Themes-8%203D%20Reels-00E5FF?style=for-the-badge&labelColor=0B0F17)](#what-you-can-do-with-hm-bar)
+[![Installer](https://img.shields.io/badge/Setup-HM--Bar--Setup.exe-3B82F6?style=for-the-badge&labelColor=0B0F17)](#get-started)
 [![Python](https://img.shields.io/badge/Python-3.11%20%2B%20PyQt6-4B8BBE?style=for-the-badge&logo=python&logoColor=white)](#build-from-source)
-[![Installer](https://img.shields.io/badge/Setup-HM--Bar--Setup.exe-65e6b7?style=for-the-badge)](#get-started)
 
 [Get Started](#get-started) • [Showcase](#showcase) • [Gestures](#gestures--shortcuts) • [Features](#what-you-can-do-with-hm-bar) • [AirPad & Sabri](#integrations) • [Build](#build-from-source)
 
 <br/>
 
-![HM-Bar hero animated tour showcasing the 8 cinematic character & artwork themes with the Arctic Cyan studio header](docs/assets/hm-bar-hero-tour.gif)
+![HM-Bar 3D Launch Trailer showcasing Batman, Anime, Formula 1, Iron Man, Spider-Man, Doctor Strange, Joker, and Robin 3D reels](docs/assets/hm-bar-hero-tour.gif)
 
 </div>
 
@@ -23,22 +24,22 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <b>Battery %, Plug/Unplug Surge &amp; LRCLIB Synced Lyrics</b><br/><br/>
-      <img src="docs/assets/hm-bar-in-action.gif" alt="Animated HM-Bar preview showing live BatteryMeter % wave, teal charge surge, amber unplug pulse, and LRCLIB timestamped synced lyrics" />
+      <b>LRCLIB Synced Lyrics, Live EQ &amp; Battery Surge</b><br/><br/>
+      <img src="docs/assets/hm-bar-in-action.gif" alt="Animated HM-Bar showcase with Ocean Wave music island, animated EQ, LRCLIB synced lyrics, and teal/amber BatteryMeter surge" />
     </td>
     <td width="50%" align="center">
-      <b>20 Themes, Arctic Cyan Settings &amp; Power Preview</b><br/><br/>
-      <img src="docs/assets/hm-bar-settings.gif" alt="Animated appearance tour cycling through Spider-Man, Doctor Strange, Iron Man, Batman, Formula 1, Anime, None, and Startup power preview" />
+      <b>20 Themes, Live 3D Preview &amp; Power Tester</b><br/><br/>
+      <img src="docs/assets/hm-bar-settings.gif" alt="Animated Arctic Cyan Settings cycling Batman, Anime, Iron Man, Spider-Man, Doctor Strange, Formula 1, None, and Startup power preview" />
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <b>Scrollable Panels, 4×4 Launcher & Workspace</b><br/><br/>
-      <img src="docs/assets/hm-bar-features-reel.gif" alt="Animated feature reel showing performance, weather, calendar, month progress, searchable 4x4 launcher, and sidebar workspace" />
+      <b>4×4 App Launcher, Media Controls &amp; Setup Wizard</b><br/><br/>
+      <img src="docs/assets/hm-bar-features-reel.gif" alt="Animated Arctic Cyan tour of the 4x4 searchable App Launcher, Now Playing settings, and 4-step Setup Wizard" />
     </td>
     <td width="50%" align="center">
-      <b>Arctic Cyan UI, Abstract Horizon Notch Icon & Setup</b><br/><br/>
-      <img src="docs/assets/hm-bar-arctic-studio.png" alt="Arctic Cyan Settings studio, Abstract Horizon Notch icon sizes, and native Windows Setup Wizard" />
+      <b>Arctic Cyan Studio UI &amp; Abstract Horizon Notch Icon</b><br/><br/>
+      <img src="docs/assets/hm-bar-arctic-studio.png" alt="Arctic Cyan 20-theme Settings studio, Abstract Horizon Notch icon sizes, and 4-step Windows Setup Wizard" />
     </td>
   </tr>
 </table>
