@@ -887,60 +887,54 @@ def paint_comic_motif(painter, name, phase, accent):
         draw_3d_birdarang(painter, QPointF(wave * 28, -2), 20, phase * 520, 22, phase * 360, QColor("#10b981"), QColor("#fde047"))
         draw_3d_birdarang(painter, QPointF(-wave * 32, 4), 14, -phase * 460, -18, -phase * 320, QColor("#ef4444"), QColor("#fde047"))
     elif name == "Batman":
-        dark = QColor("#111a2a" if name == "Robin" else "#14161c")
-        glow_at(painter, QPointF(-46, -10), 22, "#769aba" if name == "Robin" else "#9c7b40")
-        for depth, spacing in ((0, 15), (1, 12)):
-            for index, x in enumerate(range(-85, 87, spacing)):
-                x += wave * (2 if depth else 8)
-                height = 6 + (index * 7 % 17) + (3 if depth else 0)
-                painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(material("#354d66" if depth else "#28384c", "#111825", 17-height, 17))
-                painter.drawRect(QRectF(x, 17-height, spacing-2, height))
-                painter.setBrush(QColor("#090e19"))
-                painter.drawRect(QRectF(x+spacing-5, 17-height, 3, height))
-                if depth:
-                    painter.setBrush(secondary)
-                    for y in range(round(21-height), 15, 5):
-                        if (index+y) % 4:
-                            painter.drawRect(QRectF(x+2, y, 2, 1.4))
-        beam = QPainterPath()
-        beam.moveTo(0, 13)
-        beam.lineTo(wave * 45 - 17, -20)
-        beam.lineTo(wave * 45 + 17, -20)
-        beam.closeSubpath()
-        glow = QColor(accent)
-        glow.setAlpha(113)
-        light = QLinearGradient(0, 13, wave * 45, -20)
-        light.setColorAt(0, glow)
-        glow.setAlpha(22)
-        light.setColorAt(1, glow)
-        painter.fillPath(beam, QBrush(light))
-        painter.setBrush(secondary)
-        if name == "Batman":
-            painter.drawEllipse(QPointF(-46, -9), 8, 8)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(dark)
-            painter.drawEllipse(QPointF(-42, -12), 7, 7)
-        else:
-            painter.drawRoundedRect(QRectF(wave * 45 - 12, -18, 24, 6), 3, 3)
+        # Electric-cyan backlit Bat emblem silhouette with pulsing eclipse halo
+        pulse = 0.72 + 0.28 * math.sin(phase * math.tau * 2.0)
+        glow_at(painter, QPointF(0, -2), 34, QColor(0, 210, 255, round(155 * pulse)))
+        glow_at(painter, QPointF(0, -4), 16, QColor(224, 248, 255, round(180 * pulse)))
+        bat = QPainterPath()
+        bat.moveTo(0, 14)
+        bat.cubicTo(-8, 6, -20, 4, -26, 7)
+        bat.cubicTo(-24, -1, -30, -8, -42, -10)
+        bat.lineTo(-14, -10)
+        bat.cubicTo(-10, -4, -6, -4, -4, -11)
+        bat.lineTo(-2.5, -7)
+        bat.lineTo(2.5, -7)
+        bat.lineTo(4, -11)
+        bat.cubicTo(6, -4, 10, -4, 14, -10)
+        bat.lineTo(42, -10)
+        bat.cubicTo(30, -8, 24, -1, 26, 7)
+        bat.cubicTo(20, 4, 8, 6, 0, 14)
+        bat.closeSubpath()
+        painter.setPen(QPen(QColor(0, 229, 255, round(220 * pulse)), 1.35))
+        painter.setBrush(material("#0c1d3d", "#030816", -12, 14))
+        painter.drawPath(bat)
     elif name == "Spider-Man":
-        pivot = QPointF(-15, -28)
-        target = QPointF(wave * 49, 7)
-        painter.setPen(QPen(secondary, 1.2))
-        for x in range(-64, 66, 16):
-            painter.drawLine(pivot, QPointF(x, 18))
-        for radius in (18, 31, 45):
-            painter.drawArc(QRectF(pivot.x()-radius, pivot.y()-radius, radius*2, radius*2), 195*16, 145*16)
-        painter.setPen(QPen(QColor("#f2f6ff"), 1.6))
-        painter.drawLine(pivot, target)
-        painter.setPen(Qt.PenStyle.NoPen)
-        glow_at(painter, target, 18, QColor(90, 151, 255, 115))
-        painter.setBrush(material("#ff9a98", "#7f101f", target.y()-10, target.y()+11))
-        painter.drawEllipse(target, 9, 11)
-        painter.setPen(QPen(QColor("#44121e"), 0.8))
-        painter.drawArc(QRectF(target.x()-7,target.y()-8,14,15),20*16,130*16)
-        painter.drawLine(target + QPointF(0,-10),target + QPointF(0,10))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#f1f5ff"))
-        painter.drawEllipse(target + QPointF(-3.7, 0), 2, 3)
-        painter.drawEllipse(target + QPointF(3.7, 0), 2, 3)
+        # Sleek Spider-Verse ambient corner silk web + chromatic crimson/cyan aura + geometric spider crest (no cartoon oval)
+        glow_at(painter, QPointF(-38 + wave * 12, 2), 34, QColor(244, 63, 94, 115))
+        glow_at(painter, QPointF(42 - wave * 12, -2), 32, QColor(56, 189, 248, 105))
+        # Subtle high-contrast geometric silk web tucked cleanly into top-right flank
+        origin = QPointF(54, -20)
+        painter.setPen(QPen(QColor(186, 230, 253, 88), 0.95))
+        for ang_deg in (122, 144, 166, 188, 210):
+            rad = math.radians(ang_deg)
+            painter.drawLine(origin, origin + QPointF(math.cos(rad) * 58, math.sin(rad) * 44))
+        for r_ring in (16, 30, 44):
+            painter.drawArc(QRectF(origin.x() - r_ring, origin.y() - r_ring * 0.78, r_ring * 2, r_ring * 1.56), 145 * 16, 115 * 16)
+        # Clean minimalist angular Spider crest watermark at center-right
+        cx, cy = 28.0 + wave * 4.0, 2.0
+        painter.setPen(QPen(QColor(255, 72, 96, 165), 1.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.setBrush(QColor(255, 72, 96, 145))
+        painter.drawEllipse(QPointF(cx, cy - 3.5), 2.3, 2.6)
+        painter.drawEllipse(QPointF(cx, cy + 2.2), 3.1, 4.2)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for side in (-1, 1):
+            for dy0, dx1, dy1, dx2, dy2 in (
+                (-2.0, 7.5, -6.5, 11.0, -11.5),
+                (-0.5, 9.5, -2.5, 13.5, -4.5),
+                (1.5, 9.5, 3.0, 13.0, 7.5),
+                (3.5, 7.0, 7.5, 10.0, 13.0),
+            ):
+                leg = QPainterPath(QPointF(cx + side * 2.5, cy + dy0))
+                leg.lineTo(cx + side * dx1, cy + dy1)
+                leg.lineTo(cx + side * dx2, cy + dy2)
+                painter.drawPath(leg)

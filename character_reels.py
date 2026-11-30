@@ -456,58 +456,102 @@ def paint_spider_reel(painter, rect, t):
         aura(painter, point, 3.2, "#bae6fd", round(140 * math.sin(phase * math.pi)))
 
 
+def _draw_lightning_arc(painter, start: QPointF, end: QPointF, seed: int, phase: float, alpha: int, width: float = 1.6):
+    """Draw a jagged electric-cyan lightning bolt between two points."""
+    path = QPainterPath(start)
+    steps = 6
+    dx, dy = end.x() - start.x(), end.y() - start.y()
+    nx, ny = -dy, dx
+    norm = max(1.0, math.hypot(nx, ny))
+    nx, ny = nx / norm, ny / norm
+    for i in range(1, steps):
+        u = i / steps
+        jitter = math.sin(phase * 28.0 + seed * 3.7 + i * 2.1) * (norm * 0.14) * math.sin(u * math.pi)
+        path.lineTo(start.x() + dx * u + nx * jitter, start.y() + dy * u + ny * jitter)
+    path.lineTo(end)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.setPen(QPen(QColor(0, 229, 255, round(alpha * 0.45)), width * 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.drawPath(path)
+    painter.setPen(QPen(QColor(224, 248, 255, alpha), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    painter.drawPath(path)
+
+
 def paint_batman_reel(painter, rect, t):
-    height = rect.height()
+    """3D Electric-Cyan Bat Emblem reveal with converging lightning, 3D emblem push-in & wingtip arcs."""
+    w, h = rect.width(), rect.height()
+    center = rect.center()
+
+    # Deep starry midnight nebula + pulsing cyan eclipse glow
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+    pulse = 0.72 + 0.28 * math.sin(t * math.tau * 2.0)
+    aura(painter, center, h * (0.95 + 0.35 * ease(t)), "#00c8ff", round(135 * pulse))
+    aura(painter, center, h * 0.46, "#e0f7ff", round(165 * min(1.0, t * 3.5)))
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+
     if t < 0.24:
-        scan = ease(t / 0.24)
-        origin = rect.bottomLeft() + QPointF(rect.width() * 0.15, 2)
-        beam_x = rect.left() + rect.width() * (0.34 + 0.50 * scan)
-        beam = QLinearGradient(0, rect.bottom(), 0, rect.top())
-        beam.setColorAt(0, QColor(186, 218, 255, 130))
-        beam.setColorAt(1, QColor(177, 202, 246, 16))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(beam)
-        for side in (0.36, 0.22, 0.11):
-            painter.drawPolygon(
-                QPolygonF([origin, QPointF(beam_x - height * side, rect.top()), QPointF(beam_x + height * side, rect.top())])
-            )
-        aura(painter, origin - QPointF(0, height * 0.05), height * 0.42, "#bae6fd", 215)
-        # Sudden Gotham lightning bolt right before Batman drops
-        if t > 0.17:
-            flash = math.sin(((t - 0.17) / 0.07) * math.pi)
-            painter.fillRect(rect, QColor(200, 225, 255, round(70 * flash)))
+        charge = ease(t / 0.24)
+        # Converging electric-cyan lightning bolts striking the center eclipse
+        for i in range(6):
+            ang = (i / 6.0) * math.tau + t * 2.2
+            outer = center + QPointF(math.cos(ang) * w * 0.46, math.sin(ang) * h * 0.62)
+            mid = center + (outer - center) * (1.0 - 0.75 * charge)
+            _draw_lightning_arc(painter, outer, mid, i + 1, t, round(235 * charge), width=1.4)
+        if t > 0.18:
+            flash = math.sin(((t - 0.18) / 0.06) * math.pi)
+            painter.fillRect(rect, QColor(180, 240, 255, round(105 * flash)))
         return
 
-    flight = ease_out_expo((t - 0.24) / 0.62)
-    x = 0.88 - 0.40 * flight
-    aura(
-        painter,
-        QPointF(rect.left() + rect.width() * x, rect.top() + height * 0.36),
-        height * 1.05,
-        "#93c5fd",
-        round(130 * (1 - 0.28 * flight)),
-    )
-    draw_subject(
-        painter,
-        rect,
-        batman_texture(),
-        x,
-        0.50 - 0.08 * flight,
-        0.38 + 0.84 * flight,
-        -52 + 48 * flight,
-        -26 + 24 * flight,
-        pitch=18 - 18 * flight,
-        ghost_tint="#60a5fa",
-        ghost_offset=QPointF(8 * (1 - flight), -4 * (1 - flight)),
-    )
-    # 3D depth-layered slanted Gotham rain streaks
-    for index in range(28):
-        layer = index % 3
-        phase = (index * 0.618 + t * (0.9 + layer * 0.34)) % 1
-        rx = rect.left() + ((index * 0.371 + phase * 0.14) % 1) * rect.width()
-        ry = rect.top() + phase * height
-        painter.setPen(QPen(QColor(186, 214, 245, 28 + 16 * layer), 0.6 + 0.22 * layer))
-        painter.drawLine(QPointF(rx, ry), QPointF(rx - height * 0.036, ry + height * (0.08 + 0.04 * layer)))
+    # 3D perspective zoom-in & subtle 3D yaw/pitch settle of the user's backlit electric Bat Emblem
+    reveal = ease_out_expo((t - 0.24) / 0.68)
+    emblem = portrait_texture("batman")
+    if not emblem.isNull():
+        ew, eh = emblem.width(), emblem.height()
+        raw = emblem.copy(int(ew * 0.04), int(eh * 0.12), int(ew * 0.92), int(eh * 0.76))
+        # Feather all 4 borders softly so the starry Bat emblem blends seamlessly with zero rectangular edge
+        feathered = QPixmap(raw.size())
+        feathered.fill(Qt.GlobalColor.transparent)
+        fb = QPainter(feathered)
+        fb.drawPixmap(0, 0, raw)
+        fb.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+        rad_mask = QRadialGradient(QPointF(raw.width() * 0.5, raw.height() * 0.5), max(raw.width(), raw.height()) * 0.52)
+        rad_mask.setColorAt(0.0, QColor(255, 255, 255, 255))
+        rad_mask.setColorAt(0.68, QColor(255, 255, 255, 245))
+        rad_mask.setColorAt(1.0, QColor(255, 255, 255, 0))
+        fb.fillRect(feathered.rect(), rad_mask)
+        fb.end()
+        draw_subject(
+            painter,
+            rect,
+            feathered,
+            0.50,
+            0.51,
+            0.84 + 0.36 * reveal,
+            -26 + 26 * reveal,
+            -5 + 5 * reveal,
+            pitch=16 - 16 * reveal,
+            ghost_tint="#00e5ff",
+            ghost_offset=QPointF(6 * (1 - reveal), 0),
+        )
+
+    # Live crackling electric-cyan lightning arcs snapping off the Bat wingtips & core
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Screen)
+    arc_alpha = round(220 * (0.45 + 0.55 * abs(math.sin(t * math.tau * 3.0))))
+    for side in (-1, 1):
+        tip = center + QPointF(side * w * 0.30 * (0.85 + 0.15 * reveal), -h * 0.14)
+        core_pt = center + QPointF(side * w * 0.07, -h * 0.05)
+        _draw_lightning_arc(painter, core_pt, tip, 10 + side, t, arc_alpha, width=1.25)
+        lower_tip = center + QPointF(side * w * 0.16, h * 0.28)
+        _draw_lightning_arc(painter, center + QPointF(0, h * 0.24), lower_tip, 20 + side, t, round(arc_alpha * 0.8), width=1.0)
+    # Floating starry cyan dust particles
+    for i in range(18):
+        drift = (t * 0.7 + i * 0.137) % 1.0
+        sx = rect.left() + ((i * 0.293 + drift * 0.08) % 1.0) * w
+        sy = rect.top() + ((i * 0.419) % 1.0) * h
+        twinkle = abs(math.sin(t * math.tau * 2.0 + i))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(186, 240, 255, round(170 * twinkle)))
+        painter.drawEllipse(QPointF(sx, sy), 1.3, 1.3)
+    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
 
 
 def paint_robin_reel(painter, rect, t):
