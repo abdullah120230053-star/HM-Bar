@@ -514,6 +514,10 @@ class Settings(QWidget):
             look, "Transitions", "Panel expand and switch speed",
             ["Smooth", "Fast", "Reduced"], self.active.get("panel_motion", "Smooth"),
         )
+        self.inputs["intro_trigger"] = self._row_segmented(
+            look, "3D Intro Reel", "Play only on launch/theme switch, or every hover",
+            ["Theme Change", "Every Hover", "Off"], self.active.get("intro_trigger", "Theme Change"),
+        )
 
         accent_row, accent_ctrl = self._setting_row("Custom Accent", "Override the theme accent color")
         self.accent_swatch = QFrame()
@@ -738,6 +742,7 @@ class Settings(QWidget):
         defaults = {
             "island_style": "Default",
             "panel_motion": "Smooth",
+            "intro_trigger": "Theme Change",
             "media_priority": "Auto",
             "animation_style": "Theme Signature",
             "cover_intro_seconds": 3,

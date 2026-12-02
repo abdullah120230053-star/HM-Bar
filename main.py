@@ -591,6 +591,7 @@ class DynamicIsland(QWidget, PanelMixin):
         self.execute_liquid_transition()
         self.update_island_geometry(self.get_island_rect(), self.get_current_radius())
         self.save_settings()
+        self.play_theme_intro(trigger="theme")
 
     def choose_accent(self):
         self.is_dialog_open = True
@@ -661,8 +662,19 @@ class DynamicIsland(QWidget, PanelMixin):
     def motion_enabled(self):
         return not self.plain_island and (getattr(self, "preferences", None) or {}).get("panel_motion") != "Reduced"
 
-    def play_theme_intro(self):
+    def dismiss_theme_intro(self):
+        if hasattr(self, "intro"):
+            self.intro.stop()
+        reel = getattr(self, "character_reel", None)
+        if reel:
+            reel.motion.stop()
+            reel.hide()
+
+    def play_theme_intro(self, trigger="hover"):
         if self.is_charging or not self.motion_enabled() or self.animation_style == "Off":
+            return
+        mode = (self.preferences or {}).get("intro_trigger", "Theme Change")
+        if mode == "Off" or (mode == "Theme Change" and trigger not in ("launch", "theme")):
             return
         name = resolve_theme_name(self.settings.get("theme"))
         self.intro.stop()
@@ -680,17 +692,24 @@ class DynamicIsland(QWidget, PanelMixin):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.play_theme_intro()
+        self.play_theme_intro(trigger="launch")
 
-    def open_island_panel(self, feature):
+    def select_feature(self, feature):
+        if feature not in self.features:
+            return
+        self.dismiss_theme_intro()
         self.current_feature_index = self.features.index(feature)
         self.revert_timer.stop()
         self.current_state = "Hover"
         self.execute_liquid_transition()
-        self.play_theme_intro()
+        self.update_feature_view()
+
+    def open_island_panel(self, feature):
+        self.select_feature(feature)
         self.launcher_panel_hold.start(6000)
 
     def mousePressEvent(self, event):
+        self.dismiss_theme_intro()
         if self.get_island_rect().contains(event.position()):
             if event.button() == Qt.MouseButton.MiddleButton:
                 self.open_workspace_page(5)
@@ -1058,6 +1077,7 @@ class DynamicIsland(QWidget, PanelMixin):
         self.media_controls = QWidget(); self.media_controls_layout = QHBoxLayout(self.media_controls); self.media_controls_layout.setContentsMargins(0, 0, 0, 0); self.media_controls_layout.setSpacing(2)
         self.btn_prev = QPushButton(icon=qta.icon('mdi.skip-previous', color='white')); self.btn_play = QPushButton(icon=qta.icon('mdi.play', color='white')); self.btn_next = QPushButton(icon=qta.icon('mdi.skip-next', color='white'))
         for b in [self.btn_prev, self.btn_play, self.btn_next]: b.setObjectName("MediaButton")
+        self.btn_prev.clicked.connect(self.dismiss_theme_intro); self.btn_play.clicked.connect(self.dismiss_theme_intro); self.btn_next.clicked.connect(self.dismiss_theme_intro)
         self.btn_prev.clicked.connect(self.media_monitor.prev_track); self.btn_play.clicked.connect(self.media_monitor.toggle_play_pause); self.btn_next.clicked.connect(self.media_monitor.next_track)
         for b in [self.btn_prev, self.btn_play, self.btn_next]: self.media_controls_layout.addWidget(b)
         self.perf_widget = QWidget(); self.perf_layout = QHBoxLayout(self.perf_widget); self.perf_layout.setContentsMargins(0, 0, 0, 0); self.perf_layout.setSpacing(8)
@@ -1117,6 +1137,42 @@ class DynamicIsland(QWidget, PanelMixin):
         self.content_layout.addWidget(self.calendar_panel)
         self.content_layout.addWidget(self.month_panel)
         self.content_layout.addWidget(self.basics_panel)
+
+        # Compact 1-click panel switcher bar (Perf, Music, Weather, Tasks, Month, Quick, Timer)
+        self.panel_nav = QWidget()
+        self.panel_nav.setFixedHeight(28)
+        nav_l = QHBoxLayout(self.panel_nav)
+        nav_l.setContentsMargins(16, 2, 16, 4)
+        nav_l.setSpacing(4)
+        self.panel_nav_buttons = {}
+        nav_specs = (
+            ("perf", "Perf", "mdi.speedometer"),
+            ("media", "Music", "mdi.music-note"),
+            ("weather", "Weather", "mdi.weather-partly-cloudy"),
+            ("calendar", "Tasks", "mdi.calendar-check"),
+            ("month", "Month", "mdi.calendar-month"),
+            ("basics", "Quick", "mdi.apps"),
+        )
+        nav_l.addStretch()
+        for key, label, icon_name in nav_specs:
+            btn = QPushButton(label, icon=qta.icon(icon_name, color="#cbd5e1"))
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFixedHeight(21)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.clicked.connect(lambda _, f=key: self.select_feature(f))
+            nav_l.addWidget(btn)
+            self.panel_nav_buttons[key] = btn
+        timer_btn = QPushButton("Timer", icon=qta.icon("mdi.timer-outline", color="#00E5FF"))
+        timer_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        timer_btn.setFixedHeight(21)
+        timer_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        timer_btn.setToolTip("Open Focus Timer")
+        timer_btn.clicked.connect(lambda: self.open_workspace_page(0))
+        nav_l.addWidget(timer_btn)
+        self.panel_nav_timer_btn = timer_btn
+        nav_l.addStretch()
+        self.panel_nav.hide()
+        self.content_layout.addWidget(self.panel_nav)
         
         self.island_root_layout.addWidget(self.content_container); self.update_content()
         # Removed hardcoded move(15, 0) which was causing right-side clipping
@@ -1455,11 +1511,39 @@ class DynamicIsland(QWidget, PanelMixin):
             return
         self.refresh_preferences()
 
+    def _sync_panel_nav(self, feature):
+        show_nav = self.current_state == "Hover" and not self.is_charging and not self.is_editing_tasks
+        if not hasattr(self, "panel_nav"):
+            return
+        self.panel_nav.setVisible(show_nav)
+        if not show_nav:
+            return
+        accent = self.accent_color or "#00E5FF"
+        for key, btn in self.panel_nav_buttons.items():
+            active = key == feature
+            if active:
+                btn.setStyleSheet(
+                    f"QPushButton {{ background: rgba(0, 229, 255, 34); color: #F0F6FC; border: 1px solid {accent}; "
+                    "border-radius: 10px; padding: 1px 8px; font-size: 10px; font-weight: 700; }}"
+                )
+            else:
+                btn.setStyleSheet(
+                    "QPushButton { background: rgba(255, 255, 255, 14); color: #94a3b8; border: 1px solid rgba(255, 255, 255, 20); "
+                    "border-radius: 10px; padding: 1px 7px; font-size: 10px; font-weight: 600; }"
+                    f"QPushButton:hover {{ color: #F0F6FC; border-color: {accent}; background: rgba(255, 255, 255, 28); }}"
+                )
+        self.panel_nav_timer_btn.setStyleSheet(
+            "QPushButton { background: rgba(59, 130, 246, 26); color: #dbeafe; border: 1px solid rgba(0, 229, 255, 70); "
+            "border-radius: 10px; padding: 1px 7px; font-size: 10px; font-weight: 600; }"
+            f"QPushButton:hover {{ color: #ffffff; border-color: {accent}; background: rgba(0, 229, 255, 42); }}"
+        )
+
     def update_feature_view(self):
         if hasattr(self, "battery_badge"):
             self._update_battery_badge()
         self.notification_detail.setVisible(self.current_state == "Notify" and bool(self.active_desktop_alert) and not self.is_charging)
         feature = self.features[self.current_feature_index]
+        self._sync_panel_nav(feature)
         hover_media = self.current_state == "Hover" and feature == "media" and not self.is_charging
         if hover_media and not self.showing_lyrics and self.pending_lyric:
             self.media_lyric_text = self.pending_lyric
@@ -1505,13 +1589,20 @@ class DynamicIsland(QWidget, PanelMixin):
 
     def wheelEvent(self, event):
         if self.current_state == "Hover" and not self.is_editing_tasks:
+            self.dismiss_theme_intro()
             delta = event.angleDelta().y()
             self.current_feature_index = (self.current_feature_index + (1 if delta < 0 else -1)) % len(self.features)
             self.execute_liquid_transition()
+            self.update_feature_view()
         super().wheelEvent(event)
 
     def keyPressEvent(self, event):
-                                                                                    
+        if self.current_state == "Hover" and not self.is_editing_tasks:
+            if event.key() in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+                step = -1 if event.key() == Qt.Key.Key_Left else 1
+                self.select_feature(self.features[(self.current_feature_index + step) % len(self.features)])
+                event.accept()
+                return
         super().keyPressEvent(event)
 
     def scroll_controls(self, delta):
@@ -1638,8 +1729,11 @@ class DynamicIsland(QWidget, PanelMixin):
             elif feature == "calendar": 
                 w, h = (self.EDIT_W, self.EDIT_H) if self.is_editing_tasks else (self.CALENDAR_W, self.CALENDAR_H)
             elif feature == "month": w, h = self.MONTH_W, self.MONTH_H
-            elif feature == "basics": w, h = (300, 70) if self.effective_island_style == "Notch Nook" else (self.IDLE_W, self.IDLE_H)
+            elif feature == "basics": w, h = (380, 70) if self.effective_island_style == "Notch Nook" else (380, 48)
             else: w, h = self.EXP_W, self.EXP_H
+            if not self.is_editing_tasks:
+                w = max(w, 430)
+                h += 28
         lyrics_visible = self.showing_lyrics and not self.is_charging and (
             (self.current_state == "Idle" and self.show_compact_media())
             or (self.current_state == "Hover" and self.features[self.current_feature_index] == "media")
@@ -1705,7 +1799,7 @@ class DynamicIsland(QWidget, PanelMixin):
         self.current_state = new
         self.execute_liquid_transition()
         if opening:
-            self.play_theme_intro()
+            self.play_theme_intro(trigger="hover")
 
     def set_island_style(self, style):
         self.island_style = style
